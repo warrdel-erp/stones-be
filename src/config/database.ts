@@ -2,6 +2,7 @@ import { Sequelize } from "sequelize-typescript";
 import { DB_CONFIG } from "./dbConfig";
 import dotenv from "dotenv";
 import { applyTenantHooks } from "./tenantHooks";
+import { applyAuditHooks } from "./auditHooks";
 dotenv.config();
 
 export const sequelize = new Sequelize({
@@ -22,6 +23,9 @@ export const sequelize = new Sequelize({
 
 // Apply tenant isolation hooks
 applyTenantHooks(sequelize);
+
+// Apply audit event hooks
+applyAuditHooks(sequelize);
 
 export const connectDB = async () => {
   try {
