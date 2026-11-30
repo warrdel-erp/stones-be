@@ -12,7 +12,7 @@ import { scoped } from "../utils/scoped";
  * Create a new invoice
  */
 export const createInvoice = async (data: SoInvoice, transaction: Transaction) => {
-  return await scoped(models.SalesOrderInvoice).create(data, { transaction });
+  return await scoped(models.SalesOrderInvoice).create(data, { transaction, hooks: true });
 };
 
 /**
@@ -210,8 +210,11 @@ export const getTotalAmountForClient = async (clientId: number) => {
   return result?.totalAmount ?? 0;
 };
 
-export const assignTruck = async (id: number, truckId: number) => {
-  await scoped(models.SalesOrderInvoice).update({ truckId, truckAssignedOn: new Date() }, { where: { id } });
+export const assignTruck = async (id: number, truckId: number, transaction?: Transaction) => {
+  await scoped(models.SalesOrderInvoice).update(
+    { truckId, truckAssignedOn: new Date() },
+    { where: { id }, transaction, individualHooks: true }
+  );
 };
 
 export const getInvoiceById = async (id: number, transaction?: Transaction) => {

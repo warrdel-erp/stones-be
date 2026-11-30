@@ -7,6 +7,8 @@ import TempAiExtractedSiplItem from "../models/tempAiExtractedSiplItem.model";
 import { extractStructuredDataFromDocument } from "./aiService";
 import { handleCreateSlabs, handleCreateGenericProduct } from "./sipl.service";
 import { generateSignedGetUrl } from "./s3File.service";
+import { withAuditEvent } from "../utils/auditContext";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Helper to fetch SIPL and all required relations for AI extraction.
@@ -137,19 +139,21 @@ Return ONLY a valid JSON object matching this structure:
   const aiResult = await extractStructuredDataFromDocument(pdfBase64, systemPrompt);
   const items = Array.isArray(aiResult.data?.items) ? aiResult.data.items : [];
 
-  const tempItem: any = await TempAiExtractedSiplItem.create({
-    siplId: Number(siplId),
-    extractedData: items,
-    status: "pending",
-    clientId,
-    locationId,
-  });
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_AI_EXTRACT, async ({ transaction }) => {
+    const tempItem: any = await TempAiExtractedSiplItem.create({
+      siplId: Number(siplId),
+      extractedData: items,
+      status: "pending",
+      clientId,
+      locationId,
+    }, { transaction });
 
-  return {
-    tempId: tempItem.id,
-    items,
-    siplProductsContext,
-  };
+    return {
+      tempId: tempItem.id,
+      items,
+      siplProductsContext,
+    };
+  });
 };
 
 /**
@@ -174,17 +178,20 @@ export const updateTempExtractedItemsDraft = async (
   clientId: number,
   items: any[]
 ) => {
-  const tempRecord: any = await TempAiExtractedSiplItem.findOne({
-    where: { id: tempId, clientId },
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_AI_UPDATE_TEMP, async ({ transaction }) => {
+    const tempRecord: any = await TempAiExtractedSiplItem.findOne({
+      where: { id: tempId, clientId },
+      transaction,
+    });
+
+    if (!tempRecord) {
+      throw new Error("Temporary data not found.");
+    }
+
+    tempRecord.extractedData = items;
+    await tempRecord.save({ transaction });
+    return tempRecord;
   });
-
-  if (!tempRecord) {
-    throw new Error("Temporary data not found.");
-  }
-
-  tempRecord.extractedData = items;
-  await tempRecord.save();
-  return tempRecord;
 };
 
 /**
@@ -201,80 +208,82 @@ export const confirmAndCreateSiplInventory = async (
     throw new Error("No items provided for confirmation.");
   }
 
-  const sipl: any = await fetchSiplWithDetails(siplId, clientId);
-  if (!sipl) {
-    throw new Error("SIPL not found.");
-  }
-
-  const siplProductMap = new Map<number, any>();
-  (sipl.siplProducts || []).forEach((sp: any) => {
-    siplProductMap.set(sp.id, sp);
-  });
-
-  // Group items by siplProductId
-  const groupedItems = new Map<number, any[]>();
-  for (const item of items) {
-    const spId = Number(item.siplProductId);
-    if (!spId || !siplProductMap.has(spId)) {
-      continue;
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_AI_CONFIRM_TEMP, async ({ transaction }) => {
+    const sipl: any = await fetchSiplWithDetails(siplId, clientId);
+    if (!sipl) {
+      throw new Error("SIPL not found.");
     }
-    if (!groupedItems.has(spId)) {
-      groupedItems.set(spId, []);
+
+    const siplProductMap = new Map<number, any>();
+    (sipl.siplProducts || []).forEach((sp: any) => {
+      siplProductMap.set(sp.id, sp);
+    });
+
+    // Group items by siplProductId
+    const groupedItems = new Map<number, any[]>();
+    for (const item of items) {
+      const spId = Number(item.siplProductId);
+      if (!spId || !siplProductMap.has(spId)) {
+        continue;
+      }
+      if (!groupedItems.has(spId)) {
+        groupedItems.set(spId, []);
+      }
+      groupedItems.get(spId)!.push(item);
     }
-    groupedItems.get(spId)!.push(item);
-  }
 
-  let createdCount = 0;
+    let createdCount = 0;
 
-  for (const [spId, group] of groupedItems.entries()) {
-    const siplProduct = siplProductMap.get(spId);
-    const isSlabType = !!siplProduct?.requestedPurchaseProduct?.product?.isSlabType;
-    const productId = siplProduct?.requestedPurchaseProduct?.productId;
+    for (const [spId, group] of groupedItems.entries()) {
+      const siplProduct = siplProductMap.get(spId);
+      const isSlabType = !!siplProduct?.requestedPurchaseProduct?.product?.isSlabType;
+      const productId = siplProduct?.requestedPurchaseProduct?.productId;
 
-    if (!productId) continue;
+      if (!productId) continue;
 
-    if (isSlabType) {
-      for (let i = 0; i < group.length; i++) {
-        const item = group[i];
-        await handleCreateSlabs({
+      if (isSlabType) {
+        for (let i = 0; i < group.length; i++) {
+          const item = group[i];
+          await handleCreateSlabs({
+            siplId: Number(siplId),
+            siplProductId: spId,
+            productId,
+            quantity: 1,
+            block: item.block || "",
+            lot: item.lot || "",
+            packageLength: Number(item.packageLength) || 0,
+            packageWidth: Number(item.packageWidth) || 0,
+            receivingLength: Number(item.receivingLength) || Number(item.packageLength) || 0,
+            receivingWidth: Number(item.receivingWidth) || Number(item.packageWidth) || 0,
+            binId: item.binId || null,
+            clientId,
+            locationId,
+          }, transaction);
+          createdCount++;
+        }
+      } else {
+        const totalQty = group.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
+        const firstItem = group[0];
+        await handleCreateGenericProduct({
           siplId: Number(siplId),
           siplProductId: spId,
           productId,
-          quantity: 1,
-          block: item.block || "",
-          lot: item.lot || "",
-          packageLength: Number(item.packageLength) || 0,
-          packageWidth: Number(item.packageWidth) || 0,
-          receivingLength: Number(item.receivingLength) || Number(item.packageLength) || 0,
-          receivingWidth: Number(item.receivingWidth) || Number(item.packageWidth) || 0,
-          binId: item.binId || null,
+          quantity: totalQty,
+          binId: firstItem?.binId || null,
           clientId,
           locationId,
-        });
-        createdCount++;
+        }, transaction);
+        createdCount += totalQty;
       }
-    } else {
-      const totalQty = group.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
-      const firstItem = group[0];
-      await handleCreateGenericProduct({
-        siplId: Number(siplId),
-        siplProductId: spId,
-        productId,
-        quantity: totalQty,
-        binId: firstItem?.binId || null,
-        clientId,
-        locationId,
-      });
-      createdCount += totalQty;
     }
-  }
 
-  if (tempId) {
-    await TempAiExtractedSiplItem.update(
-      { status: "confirmed" },
-      { where: { id: tempId, clientId } }
-    );
-  }
+    if (tempId) {
+      await TempAiExtractedSiplItem.update(
+        { status: "confirmed" },
+        { where: { id: tempId, clientId }, transaction, individualHooks: true }
+      );
+    }
 
-  return createdCount;
+    return createdCount;
+  });
 };

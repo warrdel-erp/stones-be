@@ -15,8 +15,8 @@ export async function findBinsByLocation(locationId: number) {
   });
 }
 
-export const createBin = async (payload: any) => {
-  return await scoped(models.Bin).create(payload);
+export const createBin = async (payload: any, options: any = {}) => {
+  return await scoped(models.Bin).create(payload, options);
 };
 
 export const getAllBins = async () => {
@@ -72,17 +72,18 @@ export const getBinById = async (id: number) => {
   });
 };
 
-export const updateBin = async (id: number, data: any) => {
-  return await scoped(models.Bin).update(data, { where: { id } });
+export const updateBin = async (id: number, data: any, options: any = {}) => {
+  return await scoped(models.Bin).update(data, { where: { id }, individualHooks: true, ...options });
 };
 
-export const deleteBin = async (id: number) => {
+export const deleteBin = async (id: number, options: any = {}) => {
   const bin = await scoped(models.Bin).findOne({
     where: { id },
+    ...options,
   });
 
   if (bin) {
-    return await scoped(models.Bin).destroy({ where: { id } });
+    return await scoped(models.Bin).destroy({ where: { id }, individualHooks: true, ...options });
   }
 
   return 0;

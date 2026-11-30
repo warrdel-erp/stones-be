@@ -27,12 +27,12 @@ import * as packagingListService from "../services/packagingList.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import { scoped } from '../utils/scoped';
 import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Create new PL
 export const createLoadingOrder = async (data: any) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.LOADING_ORDER_CREATE, async ({ transaction }) => {
     if (!data?.soProducts || !Array.isArray(data.soProducts) || data.soProducts.length === 0) {
       throw new AppError("SO products are required.", 400);
     }
@@ -156,12 +156,8 @@ export const createLoadingOrder = async (data: any) => {
       );
     }
 
-    transaction.commit();
     return { loadingOrder, updatedProducts };
-  } catch (error) {
-    transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Get all PL
@@ -211,17 +207,18 @@ export const getLoadingOrdersBySalesOrderId = async (loadingOrderId: number) => 
 
 // Update loading order
 export const updateLoadingOrder = async (id: number, data: any) => {
-  return await loadingOrderRepository.updateLoadingOrder(id, data);
+  return await withAuditEvent(AUDIT_EVENTS.LOADING_ORDER_UPDATE, async ({ transaction }) => {
+    return await loadingOrderRepository.updateLoadingOrder(id, data, transaction);
+  });
 };
 
 // Get new LO number
 export const getPLNumber = async (clientId: number, salesOrderId?: number) => {
   return await loadingOrderRepository.getPlNumber(clientId, salesOrderId);
 };
-export const invoiceLoadingOrder = async (id: number, clientId: number, locationId: number) => {
-  const transaction = await sequelize.transaction();
 
-  try {
+export const invoiceLoadingOrder = async (id: number, clientId: number, locationId: number) => {
+  return await withAuditEvent(AUDIT_EVENTS.LOADING_ORDER_INVOICE, async ({ transaction }) => {
     const loadingOrder: any = await getLoadingOrderById(Number(id));
 
     if (!loadingOrder) {
@@ -523,12 +520,8 @@ export const invoiceLoadingOrder = async (id: number, clientId: number, location
       transaction
     );
 
-    await transaction.commit();
     return { loadingOrder, invoice, autoSettlements };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 

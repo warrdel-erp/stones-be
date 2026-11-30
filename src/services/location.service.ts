@@ -3,10 +3,11 @@ import * as locationRepository from "../repositories/location.repository";
 import * as warehouseRepository from "../repositories/warehouse.repository";
 import { sequelize } from "../config/database";
 import { requestContext } from "../utils/requestContext";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const createLocation = async (data: any) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.LOCATION_CREATE, async ({ transaction }) => {
     const location = await locationRepository.createLocation(data, transaction);
 
     // Set locationId in context for subsequent operations (like warehouse creation)
@@ -21,12 +22,8 @@ export const createLocation = async (data: any) => {
       clientId: data.clientId
     }, transaction);
 
-    await transaction.commit();
     return location.get({ plain: true });
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const getLocationById = async (id: number, clientId?: number) => {
@@ -40,16 +37,18 @@ export const getLocationById = async (id: number, clientId?: number) => {
 };
 
 export const updateLocation = async (id: number, data: any, clientId?: number) => {
-  const location = await locationRepository.getLocationById(id, clientId);
+  return await withAuditEvent(AUDIT_EVENTS.LOCATION_UPDATE, async ({ transaction }) => {
+    const location = await locationRepository.getLocationById(id, clientId, transaction);
 
-  if (!location) {
-    throw new AppError("Location not found", 404);
-  }
+    if (!location) {
+      throw new AppError("Location not found", 404);
+    }
 
-  await locationRepository.updateLocation(id, data, clientId);
+    await locationRepository.updateLocation(id, data, clientId, transaction);
 
-  const updatedLocation = await locationRepository.getLocationById(id, clientId);
-  return updatedLocation!.get({ plain: true });
+    const updatedLocation = await locationRepository.getLocationById(id, clientId, transaction);
+    return updatedLocation!.get({ plain: true });
+  });
 };
 
 

@@ -1,8 +1,12 @@
 import { AppError } from "../helper/appError";
 import * as serviceRepository from "../repositories/service.repository";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const create = async (data: any) => {
-    return await serviceRepository.createService(data);
+    return await withAuditEvent(AUDIT_EVENTS.SERVICE_CREATE, async ({ transaction }) => {
+        return await serviceRepository.createService(data, transaction);
+    });
 };
 
 export const getAll = async (clientId: number) => {
@@ -17,11 +21,15 @@ export const getOne = async (id: number, clientId: number) => {
 };
 
 export const update = async (id: number, data: any) => {
-    return await serviceRepository.updateService(id, data);
+    return await withAuditEvent(AUDIT_EVENTS.SERVICE_UPDATE, async ({ transaction }) => {
+        return await serviceRepository.updateService(id, data, transaction);
+    });
 };
 
 export const remove = async (id: number, clientId: number) => {
-    return await serviceRepository.deleteService(id, clientId);
+    return await withAuditEvent(AUDIT_EVENTS.SERVICE_DELETE, async ({ transaction }) => {
+        return await serviceRepository.deleteService(id, clientId, transaction);
+    });
 };
 
 type ServiceCategoryType = "purchase" | "sale";

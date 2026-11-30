@@ -2,9 +2,13 @@ import { Op, Transaction } from "sequelize";
 import { COA_HEADERS, COA_SUB_HEADERS, COA_TYPES, DEFAULT_LEDGER_ACCOUNT_KEYS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
 import * as journalEntriesRepository from "../repositories/journalEntry.repository";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const createLedgerAccount = async (data: any) => {
-  return await ledgerAccountRepository.createLedgerAccount(data);
+  return await withAuditEvent(AUDIT_EVENTS.LEDGER_ACCOUNT_CREATE, async ({ transaction }) => {
+    return await ledgerAccountRepository.createLedgerAccount(data, transaction);
+  });
 };
 
 const getBalanceForLedgerGeneral = async (ledgerId: number): Promise<number> => {

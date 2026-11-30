@@ -33,7 +33,7 @@ export const createHoldItems = async (
   }>,
   transaction?: Transaction
 ) => {
-  return await scoped(models.InventoryProductHold).bulkCreate(items, { transaction });
+  return await scoped(models.InventoryProductHold).bulkCreate(items, { transaction, individualHooks: true });
 };
 
 /**
@@ -261,6 +261,7 @@ export const deleteHold = async (
   return await scoped(models.Hold).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -344,6 +345,7 @@ export const deleteHoldItem = async (
   return await scoped(models.InventoryProductHold).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -360,6 +362,7 @@ export const updateHoldItem = async (
   return await scoped(models.InventoryProductHold).update(data, {
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -405,6 +408,7 @@ export const updateHold = async (
   return await scoped(models.Hold).update(data, {
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 

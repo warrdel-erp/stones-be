@@ -8,17 +8,17 @@ import { scoped } from "../utils/scoped";
 import * as genericProductRepository from './genericProduct.repository';
 import * as inventoryProductRepository from './inventoryProduct.repository';
 
-export const createProduct = async (productData: any) => {
-  return await scoped(models.Product).create(productData);
+export const createProduct = async (productData: any, transaction?: Transaction) => {
+  return await scoped(models.Product).create(productData, { transaction });
 };
 
-export const bulkCreateProducts = async (productsData: any[]) => {
-  return await scoped(models.Product).bulkCreate(productsData);
+export const bulkCreateProducts = async (productsData: any[], transaction?: Transaction) => {
+  return await scoped(models.Product).bulkCreate(productsData, { transaction, individualHooks: true });
 };
 
 // Bulk create products for bulk upload - uses models directly with explicit clientId in data (no scoped)
 export const bulkCreateProductsForBulkUpload = async (productsData: any[], transaction?: Transaction) => {
-  return models.Product.bulkCreate(productsData, { transaction, validate: true });
+  return models.Product.bulkCreate(productsData, { transaction, validate: true, individualHooks: true });
 };
 
 // Helper to parse multi-select filter parameters into Sequelize Op.in and appropriate conditions
@@ -516,9 +516,9 @@ const getCountDataForProducts = async (products: any[]) => {
 }
 
 // get product by id
-export const getProductByIdSimple = async (id: number) => {
+export const getProductByIdSimple = async (id: number, transaction?: Transaction) => {
   const productScoped = scoped(models.Product);
-  return (await productScoped.findByPk(id))?.get({ plain: true });
+  return (await productScoped.findByPk(id, { transaction }))?.get({ plain: true });
 };
 
 export const findProductById = async (id: number, transaction?: Transaction) => {
@@ -562,17 +562,18 @@ export const getProductById = async (id: number) => {
 };
 
 // Update product by ID
-export const updateProduct = async (id: number, updateData: any, userId: number) => {
+export const updateProduct = async (id: number, updateData: any, userId: number, transaction?: Transaction) => {
   const productScoped = scoped(models.Product);
   const [updatedRows] = await productScoped.update(updateData, {
     where: { id },
     individualHooks: true,
     userId: userId,
+    transaction,
   } as CustomUpdateOptions);
 
   if (!updatedRows) return null;
 
-  return await productScoped.findByPk(id);
+  return await productScoped.findByPk(id, { transaction });
 };
 
 // Get product with specific location.
@@ -788,28 +789,30 @@ export const getAnotherProductImage = async (productId: number, excludeImageId: 
 export const deleteProductImage = async (id: number, transaction?: Transaction) => {
   return await models.ProductImage.destroy({
     where: { id },
-    transaction
+    transaction,
+    individualHooks: true
   });
 };
 
 export const clearProductPrimaryImages = async (productId: number, transaction?: Transaction) => {
   return await models.ProductImage.update(
     { isPrimary: false },
-    { where: { productId }, transaction }
+    { where: { productId }, transaction, individualHooks: true }
   );
 };
 
 export const setProductImagePrimary = async (id: number, transaction?: Transaction) => {
   return await models.ProductImage.update(
     { isPrimary: true },
-    { where: { id }, transaction }
+    { where: { id }, transaction, individualHooks: true }
   );
 };
 
-export const getProductImagesByProductId = async (productId: number) => {
+export const getProductImagesByProductId = async (productId: number, transaction?: Transaction) => {
   return await models.ProductImage.findAll({
     where: { productId },
     include: [{ association: "s3File" }],
+    transaction,
   });
 };
 

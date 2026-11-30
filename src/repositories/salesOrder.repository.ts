@@ -10,7 +10,7 @@ import { DOCUMENT_NUMBERING_TYPE, SEQUENCE_RESET_FREQUENCY } from "../models/doc
 
 // Create new Sales Order
 export const createSalesOrder = async (data: any, transaction?: Transaction) => {
-  return await scoped(models.SalesOrder).create(data, { transaction });
+  return await scoped(models.SalesOrder).create(data, { transaction, hooks: true });
 };
 
 // Get all sales order

@@ -8,6 +8,8 @@ import _ from "lodash";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
 import { COA_SUB_HEADERS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
 import { LEDGER_ACCOUNT_REFERENCE_TYPES } from "../constants/tableTypes";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 const parseExcelDate = (val: any) => {
   if (!val) return null;
@@ -373,8 +375,8 @@ export const bulkUploadCustomerExternalInvoices = async (fileBuffer: Buffer, cli
 
   const errors: string[] = [];
 
-  // 7. Bulk process in a single transaction
-  const result = await sequelize.transaction(async (transaction: Transaction) => {
+  // 7. Bulk process in a single transaction with audit event
+  const result: any = await withAuditEvent(AUDIT_EVENTS.EXTERNAL_INVOICE_BULK_UPLOAD, async ({ transaction }) => {
     // 7a. Auto-create missing customers and their ledger accounts (with sequential customerCode generation)
     await createMissingCustomersAndLedgers(missingCustomerNames, clientId, userId, customerMap, transaction);
 

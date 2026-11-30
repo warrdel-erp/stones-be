@@ -27,6 +27,8 @@ import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
 import * as decimal from '../helper/decimal'
 import * as models from "../models";
 import { scoped } from "../utils/scoped";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 
 export const createJournalEntryForBill = async (
@@ -552,7 +554,9 @@ export const getAllJournalEntries = async (filters: any, clientId: number) => {
 
 // Create journal entry
 export const createJournalEntry = async (data: JournalEntry) => {
-  return await journalEntryRepository.create(data);
+  return await withAuditEvent(AUDIT_EVENTS.JOURNAL_ENTRY_CREATE, async ({ transaction }) => {
+    return await journalEntryRepository.create(data, transaction);
+  });
 };
 
 async function createJournalEntryForSoInvoiceForPaymentInvoice(bill: any, ledgerAccount: any, paymentAccountId: number, transaction: Transaction, locationId: number) {

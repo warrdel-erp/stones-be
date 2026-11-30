@@ -1,3 +1,4 @@
+import { Transaction } from "sequelize";
 import { FILE_UPLOAD_STATUS } from "../constants/tableTypes";
 import * as models from "../models";
 
@@ -15,13 +16,13 @@ export const createS3File = async (data: {
   size: number;
   isTemp: boolean;
   uploadedById?: number | null;
-}) => {
-  return models.S3File.create(data as any);
+}, transaction?: Transaction) => {
+  return models.S3File.create(data as any, { transaction, hooks: true });
 };
 
 // Find S3 file record by primary key
-export const findS3FileById = async (id: number) => {
-  return models.S3File.findByPk(id);
+export const findS3FileById = async (id: number, transaction?: Transaction) => {
+  return models.S3File.findByPk(id, { transaction });
 };
 
 // Find S3 file record by UUID
@@ -32,11 +33,12 @@ export const findS3FileByUuid = async (uuid: string) => {
 // Update the status of an S3 file record
 export const updateS3FileStatus = async (
   id: number,
-  status: (typeof FILE_UPLOAD_STATUS)[keyof typeof FILE_UPLOAD_STATUS]
+  status: (typeof FILE_UPLOAD_STATUS)[keyof typeof FILE_UPLOAD_STATUS],
+  transaction?: Transaction
 ) => {
-  const [updatedCount] = await models.S3File.update({ status }, { where: { id } });
+  const [updatedCount] = await models.S3File.update({ status }, { where: { id }, transaction, individualHooks: true });
   if (updatedCount === 0) return null;
-  return models.S3File.findByPk(id);
+  return models.S3File.findByPk(id, { transaction });
 };
 
 // List all S3 file records for a tenant with optional entity filter
@@ -59,5 +61,5 @@ export const findAllS3Files = async (
 // Mark an S3 file as permanent by setting isTemp = false
 // Call this when an entity (e.g. customer) permanently claims the file
 export const markS3FilePermanent = async (id: number, transaction?: any) => {
-  await models.S3File.update({ isTemp: false }, { where: { id }, transaction });
+  await models.S3File.update({ isTemp: false }, { where: { id }, transaction, individualHooks: true });
 };

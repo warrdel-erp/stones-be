@@ -35,6 +35,8 @@ import {
   PAYMENT_BILL_REFERENCE_TYPES,
   SALE_ORDER_PRODUCT_STAGES,
 } from "../constants/tableTypes";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const fetchTotalAmountFromLastNDays = async (fromDate: string, toDate: string, clientId: number) => {
   return await salesOrderInvoiceRepository.getTotalAmountFromLastNDays(fromDate, toDate, clientId);
@@ -45,13 +47,15 @@ export const getTotalAmountForClient = async (clientId: number) => {
 };
 
 export const assignTruck = async (id: number, truckId: number) => {
-  const soInvoice = (await salesOrderInvoiceRepository.getInvoiceById(id))?.get({ plain: true });
+  return await withAuditEvent(AUDIT_EVENTS.SALES_INVOICE_ASSIGN_TRUCK, async ({ transaction }) => {
+    const soInvoice = (await salesOrderInvoiceRepository.getInvoiceById(id, transaction))?.get({ plain: true });
 
-  if (!soInvoice) {
-    throw new AppError("Invoice does not exists.", 400);
-  }
+    if (!soInvoice) {
+      throw new AppError("Invoice does not exists.", 400);
+    }
 
-  return await salesOrderInvoiceRepository.assignTruck(id, truckId);
+    return await salesOrderInvoiceRepository.assignTruck(id, truckId, transaction);
+  });
 };
 
 export const getInvoiceById = async (id: number) => {
@@ -246,10 +250,8 @@ export const writeOffCustomerInvoice = async (
   locationId: number,
   amount?: number
 ) => {
-  const transaction = await sequelize.transaction();
-
-  try {
-    const soInvoiceInstance: any = await salesOrderInvoiceRepository.getInvoiceById(invoiceId);
+  return await withAuditEvent(AUDIT_EVENTS.SALES_INVOICE_WRITE_OFF, async ({ transaction }) => {
+    const soInvoiceInstance: any = await salesOrderInvoiceRepository.getInvoiceById(invoiceId, transaction);
     if (!soInvoiceInstance) {
       throw new AppError("Invoice does not exist.", 404);
     }
@@ -345,16 +347,12 @@ export const writeOffCustomerInvoice = async (
       transaction
     );
 
-    await transaction.commit();
     return {
       invoiceId: soInvoice.id,
       writtenOffAmount: writeOffAmount,
       remainingBalance: decimal.decimalSubtract(remainingBalance, writeOffAmount),
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const createSalesOrderInvoice = async (
@@ -363,9 +361,7 @@ export const createSalesOrderInvoice = async (
   locationId: number,
   createdById?: number
 ) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_INVOICE_CREATE, async ({ transaction }) => {
     if (!data?.salesOrderId) {
       throw new AppError("Sales Order ID is required.", 400);
     }
@@ -811,10 +807,6 @@ export const createSalesOrderInvoice = async (
       transaction
     );
 
-    await transaction.commit();
     return { invoice, autoSettlements };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

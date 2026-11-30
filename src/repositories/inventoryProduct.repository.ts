@@ -309,7 +309,8 @@ export const updateInventoryProductsSellingPrice = async (ids: number[], selling
           [Op.in]: ids
         }
       },
-      transaction
+      transaction,
+      individualHooks: true
     }
   );
 
@@ -828,8 +829,8 @@ export const getInventoryProductsPaginated = async (filter: Record<string, any>,
   return { total: count, data: rows };
 }
 
-export const updateInventoryProductCartStatus = async (id: number, isInCart: boolean) => {
-  return await scoped(models.InventoryProduct).update({ isInCart }, { where: { id }, individualHooks: true });
+export const updateInventoryProductCartStatus = async (id: number, isInCart: boolean, transaction?: Transaction) => {
+  return await scoped(models.InventoryProduct).update({ isInCart }, { where: { id }, transaction, individualHooks: true });
 };
 
 export const findInventoryProductById = async (id: number, transaction?: Transaction) => {
@@ -1041,27 +1042,29 @@ export const getAnotherInventoryProductImage = async (inventoryProductId: number
 export const deleteInventoryProductImage = async (id: number, transaction?: Transaction) => {
   return await models.InventoryProductImage.destroy({
     where: { id },
-    transaction
+    transaction,
+    individualHooks: true
   });
 };
 
 export const clearInventoryProductPrimaryImages = async (inventoryProductId: number, transaction?: Transaction) => {
   return await models.InventoryProductImage.update(
     { isPrimary: false },
-    { where: { inventoryProductId }, transaction }
+    { where: { inventoryProductId }, transaction, individualHooks: true }
   );
 };
 
 export const setInventoryProductImagePrimary = async (id: number, transaction?: Transaction) => {
   return await models.InventoryProductImage.update(
     { isPrimary: true },
-    { where: { id }, transaction }
+    { where: { id }, transaction, individualHooks: true }
   );
 };
 
-export const getInventoryProductImagesByInventoryProductId = async (inventoryProductId: number) => {
+export const getInventoryProductImagesByInventoryProductId = async (inventoryProductId: number, transaction?: Transaction) => {
   return await models.InventoryProductImage.findAll({
     where: { inventoryProductId },
     include: [{ association: "s3File" }],
+    transaction,
   });
 };

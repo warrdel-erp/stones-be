@@ -13,7 +13,7 @@ export const createSelectionSheet = async (
   },
   transaction?: Transaction
 ) => {
-  return await scoped(models.SelectionSheet).create(data, { transaction });
+  return await scoped(models.SelectionSheet).create(data, { transaction, hooks: true });
 };
 
 /**
@@ -27,7 +27,7 @@ export const createSelectionSheetItems = async (
   }>,
   transaction?: Transaction
 ) => {
-  return await scoped(models.SelectionSheetItem).bulkCreate(items, { transaction });
+  return await scoped(models.SelectionSheetItem).bulkCreate(items, { transaction, individualHooks: true });
 };
 
 /**
@@ -179,6 +179,7 @@ export const deleteSelectionSheet = async (
   return await scoped(models.SelectionSheet).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -216,6 +217,7 @@ export const deleteSelectionSheetItem = async (
   return await scoped(models.SelectionSheetItem).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 

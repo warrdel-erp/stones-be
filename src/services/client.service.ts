@@ -9,6 +9,8 @@ import {
 } from "../constants/coa";
 import { AppError } from "../helper/appError";
 import { requestContext } from "../utils/requestContext";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 import { PERMISSIONS } from "../constants/permissions";
 import * as accountRepository from "../repositories/account.repository";
@@ -66,10 +68,7 @@ type ClientRegistrationData = {
  * Register Client
  */
 export const registerClient = async (clientData: ClientRegistrationData) => {
-  // Start a transaction
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.CLIENT_REGISTER, async ({ transaction }) => {
     // Extract account data and company/location data
     const { primary, location, company } = clientData;
     const { email, password, ...clientDetails } = primary;
@@ -157,9 +156,6 @@ export const registerClient = async (clientData: ClientRegistrationData) => {
       // Create default service categories and services (including Delivery Services linked to Delivery Charges Revenue)
       await createDefaultServicesForClient(client.getDataValue('id'), createdLedgerAccounts, transaction);
 
-      // If everything is successful, commit the transaction
-      await transaction.commit();
-
       // Fetch the complete client data with company and locations
       const completeClient = await clientRepository.getClientById(client.getDataValue('id'), {
         include: ['company', 'locations']
@@ -167,11 +163,7 @@ export const registerClient = async (clientData: ClientRegistrationData) => {
 
       return completeClient;
     });
-  } catch (error) {
-    // If any error occurs, rollback the transaction
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 /**
@@ -185,9 +177,11 @@ export const fetchAllClients = async (page: number, limit: number, search?: stri
  * Service to update a client by ID.
  */
 export const modifyClient = async (id: number, updateData: any) => {
-  const updatedClient = await clientRepository.updateClient(id, updateData);
-  if (!updatedClient) throw new AppError("User not found or update failed", 400);
-  return updatedClient;
+  return await withAuditEvent(AUDIT_EVENTS.CLIENT_UPDATE, async ({ transaction }) => {
+    const updatedClient = await clientRepository.updateClient(id, updateData, transaction);
+    if (!updatedClient) throw new AppError("Client not found or update failed", 400);
+    return updatedClient;
+  });
 };
 
 export const getClientById = async (id: number) => {
@@ -569,26 +563,31 @@ export const getClientLocations = async (clientId: number) => {
  * Assigns a default location to a client after validation.
  */
 export const assignDefaultLocation = async (clientId: number, locationId: number) => {
-  // Check if client exists
-  const client = await clientRepository.checkClientExists(clientId);
-  if (!client) {
-    throw new AppError("Client not found", 404);
-  }
+  return await withAuditEvent(AUDIT_EVENTS.ACCOUNT_SET_DEFAULT_LOCATION, async ({ transaction }) => {
+    // Check if client exists
+    const client = await clientRepository.checkClientExists(clientId);
+    if (!client) {
+      throw new AppError("Client not found", 404);
+    }
 
-  const clientHaveLocation = await clientRepository.doesClientHaveLocation(locationId, clientId);
+    const clientHaveLocation = await clientRepository.doesClientHaveLocation(locationId, clientId);
 
-  if (!clientHaveLocation) {
-    throw new AppError("Client does not have access to this location", 400);
-  }
+    if (!clientHaveLocation) {
+      throw new AppError("Client does not have access to this location", 400);
+    }
 
-  // Update default location
-  const [updated] = await clientRepository.updateClientDefaultLocation(clientId, locationId);
+    // Update default location
+    const [updated] = await clientRepository.updateClientDefaultLocation(clientId, locationId, {
+      transaction,
+      individualHooks: true,
+    });
 
-  if (!updated) {
-    throw new AppError("Failed to update default location", 400);
-  }
+    if (!updated) {
+      throw new AppError("Failed to update default location", 400);
+    }
 
-  return updated;
+    return updated;
+  });
 };
 
 /**
@@ -612,18 +611,13 @@ export const deleteClientAccount = async (email: string, password: string) => {
 
   const { clientId, accountId } = user;
 
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.CLIENT_DELETE_ACCOUNT, async ({ transaction }) => {
     // Wipe all tables that reference this client (leaf-first order)
     await clientRepository.deleteAllClientData(clientId, transaction);
     // Delete the Client row, then the Account
     await clientRepository.deleteClientById(clientId, transaction);
     await accountRepository.deleteAccount(accountId, transaction);
-    await transaction.commit();
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 
@@ -638,8 +632,7 @@ export const getCompanyProfileData = async (clientId: number) => {
 };
 
 export const updateCompanyProfileData = async (clientId: number, updateData: any) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.COMPANY_PROFILE_UPDATE, async ({ transaction }) => {
     const { s3FileId, ...companyData } = updateData;
 
     let updatedCompany = await clientRepository.updateCompanyProfile(clientId, companyData, transaction);
@@ -648,13 +641,8 @@ export const updateCompanyProfileData = async (clientId: number, updateData: any
       await clientRepository.updateClient(clientId, { s3FileId }, transaction);
     }
 
-    await transaction.commit();
-
     if (!updatedCompany) throw new AppError("Company not found or update failed", 400);
 
     return updatedCompany;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

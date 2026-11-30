@@ -113,6 +113,7 @@ export const deleteCartItemByIdAndAccountId = async (
             accountId: accountId,
         },
         transaction,
+        individualHooks: true,
     });
 
     return deletedCount;
@@ -137,6 +138,7 @@ export const deleteCartItemsByInventoryProductIdsAndAccountId = async (
             accountId: accountId,
         },
         transaction,
+        individualHooks: true,
     });
 
     return deletedCount;

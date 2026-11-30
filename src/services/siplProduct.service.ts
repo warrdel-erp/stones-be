@@ -5,24 +5,26 @@ import { isSIPLLocked } from "../helper";
 import * as models from "../models";
 import * as siplProductsRepository from "../repositories/siplProducts.repository";
 import { scoped } from "../utils/scoped";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Delete requested purchase product
 export const deleteRequestedPurchaseProduct = async (id: number) => {
-  const product = await siplProductsRepository.findOne({ id });
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_PRODUCT_DELETE, async ({ transaction }) => {
+    const product = await siplProductsRepository.findOne({ id });
 
-  if (!product) {
-    throw new Error("SIPL product not found");
-  }
+    if (!product) {
+      throw new Error("SIPL product not found");
+    }
 
-  const data = await siplProductsRepository.deleteProductById(id);
+    const data = await siplProductsRepository.deleteProductById(id, transaction);
 
-  return data;
+    return data;
+  });
 };
 
 export const deleteAllSlabsForSiplProduct = async (siplProductId: number) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_PRODUCT_DELETE_ALL, async ({ transaction }) => {
     const siplProduct: any = await models.SIPLProduct.findByPk(siplProductId, {
       include: [{ model: models.SIPL, as: 'sipl' }],
       transaction
@@ -47,7 +49,6 @@ export const deleteAllSlabsForSiplProduct = async (siplProductId: number) => {
     ].filter(Boolean);
 
     if (inventoryProductIds.length === 0) {
-      await transaction.commit();
       return { success: true, message: "No items to delete" };
     }
 
@@ -68,40 +69,41 @@ export const deleteAllSlabsForSiplProduct = async (siplProductId: number) => {
     if (slabIds.length > 0) {
       await scoped(models.SlabRemeasurement).destroy({
         where: { slabId: { [Op.in]: slabIds } },
-        transaction
+        transaction,
+        individualHooks: true
       });
     }
 
     await models.InventoryProductImage.destroy({
       where: { inventoryProductId: { [Op.in]: inventoryProductIds } },
-      transaction
+      transaction,
+      individualHooks: true
     });
 
     if (slabIds.length > 0) {
       await scoped(models.Slab).destroy({
         where: { id: { [Op.in]: slabIds } },
-        transaction
+        transaction,
+        individualHooks: true
       });
     }
 
     if (genericProductIds.length > 0) {
       await scoped(models.GenericProduct).destroy({
         where: { id: { [Op.in]: genericProductIds } },
-        transaction
+        transaction,
+        individualHooks: true
       });
     }
 
     await scoped(models.InventoryProduct).destroy({
       where: { id: { [Op.in]: inventoryProductIds } },
-      transaction
+      transaction,
+      individualHooks: true
     });
 
-    await transaction.commit();
     return { success: true, message: "All items deleted successfully" };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Find Sipl Product By Product Id

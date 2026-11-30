@@ -7,13 +7,13 @@ import * as ledgerAccountRepository from "../repositories/ledgerAccount.reposito
 
 import * as siplService from "./sipl.service";
 import { LEDGER_ACCOUNT_REFERENCE_TYPES } from "../constants/tableTypes";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const createBill = async (billData: any, locationId: number) => {
   if (!billData.items || !Array.isArray(billData.items)) {
     throw new Error("Bill items are required.");
   }
-
-  const transaction = await sequelize.transaction();
 
   const billItems: any[] = [];
 
@@ -24,7 +24,7 @@ export const createBill = async (billData: any, locationId: number) => {
     return Number(item.amount);
   });
 
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.BILL_CREATE, async ({ transaction }) => {
     const bill: any = await billRepository.createBill({ ...billData, amount: totalAmount }, transaction);
 
     // Get SIPL calculations.
@@ -35,7 +35,7 @@ export const createBill = async (billData: any, locationId: number) => {
       referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.VENDOR
     });
 
-    await journalEntryService.createJournalEntryForBill(bill, transaction, locationId, ledgerAccount.id)
+    await journalEntryService.createJournalEntryForBill(bill, transaction, locationId, ledgerAccount.id);
 
     for (const item of billData.items) {
       const billItem: any = await billItemRepository.createBillItem(
@@ -59,12 +59,8 @@ export const createBill = async (billData: any, locationId: number) => {
       billItems.push(billItem);
     }
 
-    await transaction.commit();
     return { bill, billItems };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // get one bill by id

@@ -35,7 +35,7 @@ export const findByInventoryProductIdAndSalesOrderId = async (
 
 // Create a new SalesOrderProduct entry.
 export const createSalesOrderProduct = async (productData: any, transaction?: Transaction) => {
-  return scoped(models.SalesOrderProduct).create(productData, { transaction });
+  return scoped(models.SalesOrderProduct).create(productData, { transaction, hooks: true });
 };
 
 // Update an existing SalesOrderProduct entry.
@@ -76,8 +76,8 @@ export const areSOProductsBelongingToSO = async (SOProductIds: number[], salesOr
 };
 
 // update hold status of slab
-export const updatePickedStatus = async (id: number, picked: boolean) => {
-  return await scoped(models.SalesOrderProduct).update({ picked }, { where: { id } });
+export const updatePickedStatus = async (id: number, picked: boolean, transaction?: Transaction) => {
+  return await scoped(models.SalesOrderProduct).update({ picked }, { where: { id }, transaction, individualHooks: true });
 };
 
 // Delete a SalesOrderProduct by ID
@@ -85,6 +85,7 @@ export const deleteSalesOrderProduct = async (id: number, transaction?: Transact
   return await scoped(models.SalesOrderProduct).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 

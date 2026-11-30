@@ -1,9 +1,10 @@
+import { Transaction } from "sequelize";
 import * as models from "../models";
 import ProductGroup from "../models/productGroup.model";
 import { scoped } from "../utils/scoped";
 
-export const create = async (data: any) => {
-    return await scoped(ProductGroup).create(data);
+export const create = async (data: any, transaction?: Transaction) => {
+    return await scoped(ProductGroup).create(data, { transaction });
 };
 
 export const findAll = async (clientId: number) => {
@@ -22,8 +23,9 @@ export const findAll = async (clientId: number) => {
     });
 };
 
-export const findById = async (id: string, clientId: number) => {
+export const findById = async (id: string, clientId: number, transaction?: Transaction) => {
     return await ProductGroup.findByPk(id, {
+        transaction,
         include: [
             {
                 model: models.User,
@@ -36,15 +38,15 @@ export const findById = async (id: string, clientId: number) => {
     });
 };
 
-export const update = async (id: string, data: any) => {
-    const group = await ProductGroup.findByPk(id);
+export const update = async (id: string, data: any, transaction?: Transaction) => {
+    const group = await ProductGroup.findByPk(id, { transaction });
     if (!group) return null;
-    return await group.update({ ...data });
+    return await group.update({ ...data }, { transaction });
 };
 
-export const removeById = async (id: string, clientId: number) => {
-    const group = await findById(id, clientId);
+export const removeById = async (id: string, clientId: number, transaction?: Transaction) => {
+    const group = await findById(id, clientId, transaction);
     if (!group) return false;
-    await group.destroy();
+    await group.destroy({ transaction });
     return true;
 };

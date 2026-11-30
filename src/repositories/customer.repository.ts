@@ -9,15 +9,17 @@ export const createCustomer = async (customerData: any, transaction?: Transactio
 };
 
 // Update Customer
-export const updateCustomerById = async (id: number, data: any) => {
+export const updateCustomerById = async (id: number, data: any, transaction?: Transaction) => {
   const [updatedCount] = await scoped(models.Customer).update(data, {
     where: { id },
+    transaction,
+    individualHooks: true,
   });
 
   if (updatedCount === 0) return null;
 
   // If using MySQL, manually fetch updated data
-  const updatedCustomer = await models.Customer.findByPk(id);
+  const updatedCustomer = await models.Customer.findByPk(id, { transaction });
   return updatedCustomer;
 };
 

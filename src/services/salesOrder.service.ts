@@ -21,20 +21,16 @@ import { isHoldClosed } from "../utils/hold.util";
 import { isSalesOrderClosed, isSalesOrderDraft } from "../utils/salesOrder.util";
 import { scoped } from "../utils/scoped";
 import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
-
-
 import * as opportunityRepository from "../repositories/opportunity.repository";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const createSalesOrder = async (data: any, externalTransaction?: any) => {
-
-  const transaction = externalTransaction || await sequelize.transaction();
-
-  try {
+  const executeCreate = async (transaction: Transaction) => {
     // Fetch customer to get taxId and paymentTermId
     if (data.customerId) {
       const customer = await customerRepository.getCustomerByIdSimple(data.customerId, transaction);
       data.taxId = customer?.salesTaxId;
-
 
       if (!data.paymentTermId) {
         data.paymentTermId = customer?.paymentTermId;
@@ -144,16 +140,16 @@ export const createSalesOrder = async (data: any, externalTransaction?: any) => 
       transaction
     );
 
-    if (!externalTransaction) {
-      await transaction.commit();
-    }
     return { salesOrder, salesOrderProducts, internalNote, printableNote };
-  } catch (error) {
-    if (!externalTransaction) {
-      await transaction.rollback();
-    }
-    throw error;
+  };
+
+  if (externalTransaction) {
+    return await executeCreate(externalTransaction);
   }
+
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_CREATE, async ({ transaction }) => {
+    return await executeCreate(transaction);
+  });
 };
 
 // Get all sales orders
@@ -399,8 +395,7 @@ export const getPaidAmountForSO = async (id: number) => {
 };
 
 export const updateSalesOrderTax = async (id: number, taxId: number, clientId: number) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_TAX_UPDATE, async ({ transaction }) => {
     const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(id, transaction);
     if (!salesOrder) {
       throw new AppError("Sales Order not found", 404);
@@ -435,6 +430,7 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
           salesOrderId: id,
         },
         transaction,
+        individualHooks: true,
       }
     );
 
@@ -475,6 +471,7 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
             [Op.or]: tradeServiceConditions,
           },
           transaction,
+          individualHooks: true,
         }
       );
     }
@@ -492,15 +489,10 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
       transaction
     );
 
-    await transaction.commit();
-
     // Fetch and return the updated sales order with associations
     const updatedSalesOrder = await getSalesOrderById(id);
     return updatedSalesOrder;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const updateSalesOrderDiscount = async (
@@ -508,7 +500,7 @@ export const updateSalesOrderDiscount = async (
   discountPercentage: number,
   clientId: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_DISCOUNT_UPDATE, async ({ transaction }) => {
     const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(id, transaction);
     if (!salesOrder) {
       throw new AppError("Sales Order not found", 404);
@@ -539,6 +531,7 @@ export const updateSalesOrderDiscount = async (
           },
         },
         transaction,
+        individualHooks: true,
       }
     );
 
@@ -580,7 +573,7 @@ export const publishSalesOrder = async (
   clientId: number,
   _accountId?: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PUBLISH, async ({ transaction }) => {
     const salesOrder: any = await scoped(models.SalesOrder).findOne({
       where: { id, clientId },
       transaction,
@@ -645,7 +638,7 @@ export const updateSalesOrder = async (
   },
   clientId: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_UPDATE, async ({ transaction }) => {
     const salesOrder: any = await scoped(models.SalesOrder).findOne({
       where: { id, clientId },
       transaction,

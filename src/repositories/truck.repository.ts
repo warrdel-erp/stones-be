@@ -1,5 +1,5 @@
 import * as models from "../models";
-import { Op } from "sequelize";
+import { Op, Transaction } from "sequelize";
 import { scoped } from "../utils/scoped";
 import { DELIVERY_STATUS } from "../constants/tableTypes";
 
@@ -32,15 +32,16 @@ const deliveryInclude = {
   ]
 };
 
-export const findByRegistrationNumber = async (registrationNumber: string) => {
+export const findByRegistrationNumber = async (registrationNumber: string, transaction?: Transaction) => {
   return scoped(models.Truck).findOne({
     where: { registrationNumber },
+    transaction,
   });
 };
 
-export const create = async (data: any) => {
-  const truck = await scoped(models.Truck).create(data);
-  return findById(truck.get("id") as number);
+export const create = async (data: any, transaction?: Transaction) => {
+  const truck = await scoped(models.Truck).create(data, { transaction });
+  return findById(truck.get("id") as number, transaction);
 };
 
 export const findAll = async (page: number, limit: number, filters?: { [key: string]: any }) => {
@@ -93,29 +94,31 @@ export const findAll = async (page: number, limit: number, filters?: { [key: str
   });
 };
 
-export const findById = async (id: number) => {
+export const findById = async (id: number, transaction?: Transaction) => {
   return scoped(models.Truck).findOne({
     where: { id },
     include: [driverInclude, deliveryInclude],
+    transaction,
   });
 };
 
-export const findByIdSimple = async (id: number) => {
-  return scoped(models.Truck).findByPk(id);
+export const findByIdSimple = async (id: number, transaction?: Transaction) => {
+  return scoped(models.Truck).findByPk(id, { transaction });
 };
 
-export const findByDriverUserId = async (driverUserId: number) => {
+export const findByDriverUserId = async (driverUserId: number, transaction?: Transaction) => {
   return scoped(models.Truck).findOne({
     where: { driverUserId },
     include: [driverInclude],
+    transaction,
   });
 };
 
-export const update = async (id: number, data: any) => {
-  await scoped(models.Truck).update(data, { where: { id } });
-  return findById(id);
+export const update = async (id: number, data: any, transaction?: Transaction) => {
+  await scoped(models.Truck).update(data, { where: { id }, transaction, individualHooks: true });
+  return findById(id, transaction);
 };
 
-export const remove = async (id: number) => {
-  return scoped(models.Truck).destroy({ where: { id } });
+export const remove = async (id: number, transaction?: Transaction) => {
+  return scoped(models.Truck).destroy({ where: { id }, transaction, individualHooks: true });
 };

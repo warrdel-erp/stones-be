@@ -3,6 +3,8 @@ import { AppError } from "../helper/appError";
 import * as accountRepository from "../repositories/account.repository";
 import jwt from "jsonwebtoken";
 import { Model, Transaction } from "sequelize";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Define the Account model instance type with its associations
 interface AccountInstance extends Model<any, any> {
@@ -110,26 +112,28 @@ export const getAccountById = async (id: number) => {
 
 // Change password
 export const changePassword = async (accountId: number, oldPassword: string, newPassword: string) => {
-    // Get account by ID
-    const account = await accountRepository.getAccountById(accountId) as AccountInstance | null;
-    
-    if (!account) {
-        throw new AppError("Account not found", 404);
-    }
+    return await withAuditEvent(AUDIT_EVENTS.ACCOUNT_CHANGE_PASSWORD, async ({ transaction }) => {
+        // Get account by ID
+        const account = await accountRepository.getAccountById(accountId) as AccountInstance | null;
+        
+        if (!account) {
+            throw new AppError("Account not found", 404);
+        }
 
-    // Verify old password
-    const currentPassword = account.getDataValue('password');
-    const isMatch = await bcrypt.compare(oldPassword, currentPassword);
-    
-    if (!isMatch) {
-        throw new AppError("Old password is incorrect", 400);
-    }
+        // Verify old password
+        const currentPassword = account.getDataValue('password');
+        const isMatch = await bcrypt.compare(oldPassword, currentPassword);
+        
+        if (!isMatch) {
+            throw new AppError("Old password is incorrect", 400);
+        }
 
-    // Hash new password
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+        // Hash new password
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    // Update password
-    await accountRepository.updateAccount(accountId, { password: hashedPassword });
+        // Update password
+        await accountRepository.updateAccount(accountId, { password: hashedPassword }, transaction);
 
-    return { message: "Password changed successfully" };
+        return { message: "Password changed successfully" };
+    });
 }; 

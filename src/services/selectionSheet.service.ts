@@ -4,6 +4,8 @@ import * as customerRepository from "../repositories/customer.repository";
 import { AppError } from "../helper/appError";
 import { sequelize } from "../config/database";
 import { INVENTORY_ITEM_STATUS } from "../constants";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Create a new selection sheet with items
@@ -16,11 +18,9 @@ export const createSelectionSheet = async (
     accountId: number,
     clientId: number
 ) => {
-    const transaction = await sequelize.transaction();
-
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.SELECTION_SHEET_CREATE, async ({ transaction }) => {
         // Validate customer exists and belongs to client
-        const customer = await customerRepository.getCustomerByIdSimple(data.customerId);
+        const customer = await customerRepository.getCustomerByIdSimple(data.customerId, transaction);
 
         if (!customer) {
             throw new AppError("Customer not found", 404);
@@ -36,7 +36,7 @@ export const createSelectionSheet = async (
         }
 
         for (const inventoryProductId of data.inventoryProductIds) {
-            const inventoryProduct: any = await inventoryProductRepository.findInventoryProductById(inventoryProductId);
+            const inventoryProduct: any = await inventoryProductRepository.findInventoryProductById(inventoryProductId, transaction);
 
             if (!inventoryProduct) {
                 throw new AppError(`Inventory product with ID ${inventoryProductId} not found`, 404);
@@ -49,7 +49,6 @@ export const createSelectionSheet = async (
             if (inventoryProduct.status !== INVENTORY_ITEM_STATUS.IN_INVENTORY) {
                 throw new AppError(`Inventory product with ID ${inventoryProductId} is not in inventory`, 403);
             }
-
         }
 
         // Create selection sheet
@@ -71,16 +70,8 @@ export const createSelectionSheet = async (
 
         await selectionSheetRepository.createSelectionSheetItems(items, transaction);
 
-        await transaction.commit();
-
-        // Fetch and return the complete selection sheet with items
-        // const completeSelectionSheet = await selectionSheetRepository.getSelectionSheetById(selectionSheet.id);
-
         return selectionSheet;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 /**
@@ -118,39 +109,43 @@ export const getAllSelectionSheets = async (
  * Delete selection sheet
  */
 export const deleteSelectionSheet = async (id: number, clientId: number) => {
-    // Validate selection sheet exists and belongs to client
-    const selectionSheet = await selectionSheetRepository.findSelectionSheetByIdAndClient(id, clientId);
+    return await withAuditEvent(AUDIT_EVENTS.SELECTION_SHEET_DELETE, async ({ transaction }) => {
+        // Validate selection sheet exists and belongs to client
+        const selectionSheet = await selectionSheetRepository.findSelectionSheetByIdAndClient(id, clientId);
 
-    if (!selectionSheet) {
-        throw new AppError("Selection sheet not found", 404);
-    }
+        if (!selectionSheet) {
+            throw new AppError("Selection sheet not found", 404);
+        }
 
-    const deletedCount = await selectionSheetRepository.deleteSelectionSheet(id);
+        const deletedCount = await selectionSheetRepository.deleteSelectionSheet(id, transaction);
 
-    if (deletedCount === 0) {
-        throw new AppError("Failed to delete selection sheet", 500);
-    }
+        if (deletedCount === 0) {
+            throw new AppError("Failed to delete selection sheet", 500);
+        }
 
-    return { message: "Selection sheet deleted successfully" };
+        return { message: "Selection sheet deleted successfully" };
+    });
 };
 
 /**
  * Delete selection sheet item
  */
 export const deleteSelectionSheetItem = async (id: number, clientId: number) => {
-  // Validate selection sheet item exists and belongs to client
-  const item = await selectionSheetRepository.findSelectionSheetItemByIdAndClient(id, clientId);
+    return await withAuditEvent(AUDIT_EVENTS.SELECTION_SHEET_ITEM_DELETE, async ({ transaction }) => {
+        // Validate selection sheet item exists and belongs to client
+        const item = await selectionSheetRepository.findSelectionSheetItemByIdAndClient(id, clientId);
 
-  if (!item) {
-    throw new AppError("Selection sheet item not found", 404);
-  }
+        if (!item) {
+            throw new AppError("Selection sheet item not found", 404);
+        }
 
-  const deletedCount = await selectionSheetRepository.deleteSelectionSheetItem(id);
+        const deletedCount = await selectionSheetRepository.deleteSelectionSheetItem(id, transaction);
 
-  if (deletedCount === 0) {
-    throw new AppError("Failed to delete selection sheet item", 500);
-  }
+        if (deletedCount === 0) {
+            throw new AppError("Failed to delete selection sheet item", 500);
+        }
 
-  return { message: "Selection sheet item deleted successfully" };
+        return { message: "Selection sheet item deleted successfully" };
+    });
 };
 

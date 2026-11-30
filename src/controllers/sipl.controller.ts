@@ -7,6 +7,8 @@ import { SuccessResponse } from "../helper/response";
 import { AppError } from "../helper/appError";
 import { AuthRequest } from "../middleware/authMiddleware";
 import { sequelize } from "../config/database";
+import { withAuditEvent } from "../utils/auditContext";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Controller to handle receiving inventory (updating slabs to IN_INVENTORY).
 export const receiveInventoryController = catchAsync(async (req: AuthRequest, res: Response) => {
@@ -113,29 +115,27 @@ export const createDirectSIPLController = catchAsync(async (req: AuthRequest, re
 
   // There is problem in adding transaction that sipl product needs id of requestedProductId but it is not been created
 
-  const transaction = await sequelize.transaction();
+  // Validate required fields
+  if (
+    !poDate ||
+    !locationId ||
+    !shipmentLocationId ||
+    !supplierId ||
+    !products ||
+    !freightDetail ||
+    !clientInvoiceDate ||
+    !supplierInvoiceNumber ||
+    !supplierInvoiceDate ||
+    !shipDate ||
+    !dueDate
+  ) {
+    throw new AppError(
+      "Missing required fields: poDate, supplierInvoiceDate,  supplierInvoiceNumber, locationId, shipmentLocationId, supplierId, clientInvoiceDate, dueDate, shipDate",
+      400
+    );
+  }
 
-  try {
-    // Validate required fields
-    if (
-      !poDate ||
-      !locationId ||
-      !shipmentLocationId ||
-      !supplierId ||
-      !products ||
-      !freightDetail ||
-      !clientInvoiceDate ||
-      !supplierInvoiceNumber ||
-      !supplierInvoiceDate ||
-      !shipDate ||
-      !dueDate
-    ) {
-      throw new AppError(
-        "Missing required fields: poDate, supplierInvoiceDate,  supplierInvoiceNumber, locationId, shipmentLocationId, supplierId, clientInvoiceDate, dueDate, shipDate",
-        400
-      );
-    }
-
+  const { sipl, newPO } = await withAuditEvent(AUDIT_EVENTS.SIPL_CREATE_DIRECT, async ({ transaction }) => {
     const poData = {
       poDate,
       locationId,
@@ -189,12 +189,10 @@ export const createDirectSIPLController = catchAsync(async (req: AuthRequest, re
 
     const sipl = await siplService.createSIPLService(siplData, Number(userLocationId), transaction);
 
-    transaction.commit();
-    SuccessResponse(res, 201, "SIPL with PO is been created successfully", { sipl, newPO });
-  } catch (error) {
-    transaction.rollback();
-    throw error;
-  }
+    return { sipl, newPO };
+  });
+
+  SuccessResponse(res, 201, "SIPL with PO is been created successfully", { sipl, newPO });
 });
 
 // Create slabs for SIPL
