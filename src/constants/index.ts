@@ -155,6 +155,9 @@ export const BIN_TYPES = [
   { id: 5, label: 'Pallet', value: 'Pallet' },
 ];
 
+export * from './auditEvents';
+
+
 
 
 

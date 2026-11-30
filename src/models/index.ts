@@ -83,6 +83,16 @@ import OpportunityInventoryProduct from "./opportunityInventoryProduct.model";
 import OpportunityQuotation from "./opportunityQuotation.model";
 import OpportunityQuotationInventoryProduct from "./opportunityQuotationInventoryProduct.model";
 import SalesOrderRequirementLine from "./salesOrderRequirementLine.model";
+import Event from "./event.model";
+import EventLog from "./eventLog.model";
+
+// Event & EventLog associations
+Event.hasMany(EventLog, { foreignKey: "eventId", as: "logs" });
+EventLog.belongsTo(Event, { foreignKey: "eventId", as: "event" });
+Event.belongsTo(User, { foreignKey: "userId", as: "user" });
+User.hasMany(Event, { foreignKey: "userId", as: "events" });
+Event.belongsTo(Client, { foreignKey: "clientId", as: "client" });
+Client.hasMany(Event, { foreignKey: "clientId", as: "events" });
 
 // Opportunity associations
 Opportunity.belongsTo(Client, { foreignKey: "clientId", as: "client" });
@@ -1234,4 +1244,6 @@ export {
   DocumentNumberingConfig,
   Role,
   RolePermission,
+  Event,
+  EventLog,
 };

@@ -111,6 +111,7 @@ export const authenticateUser = catchAsync(async (req: AuthRequest, res: Respons
         accountId: req.user?.accountId,
         locationScope: req.user?.locationScope || "location",
         roleId: req.user?.roleId,
+        userId: req.user?.id,
       },
       () => {
         next();
@@ -130,6 +131,7 @@ export const authenticateUser = catchAsync(async (req: AuthRequest, res: Respons
         accountId: req.user?.accountId,
         locationScope: req.user?.locationScope || "company",
         roleId: req.user?.roleId,
+        userId: req.user?.id,
       },
       () => {
         next();
