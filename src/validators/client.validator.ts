@@ -106,8 +106,11 @@ export const registerClientSchema = z.object({
     }).email("Please provide a valid email address"),
   }),
   ledgerAccounts: z.array(z.object({
-    key: z.string(),
+    key: z.string().optional(),
     name: z.string().optional(),
+    type: z.enum(["dr", "cr"]).optional(),
+    subHeaderId: z.number().optional(),
+    subHeaderName: z.string().optional(),
     openingBalance: z.union([z.number(), z.string()]).optional().transform((val) => {
       if (val === undefined || val === null || val === "") return 0;
       const num = Number(val);

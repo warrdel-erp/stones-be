@@ -39,8 +39,28 @@ export const buildScope = (model: Model<any, any>) => {
   return where;
 };
 
+export const buildCreateScope = (model: Model<any, any>, row?: any) => {
+  const scope = buildScope(model);
+  const config = (model as any).scopeConfig || {};
+  const store = requestContext.getStore();
+
+  if (config.location && !scope.locationId && row?.locationId == null) {
+    if (!store?.locationId) {
+      throw new AppError("Error in location scope", 400);
+    }
+    scope.locationId = store.locationId;
+  }
+
+  return scope;
+};
+
 export const scoped = (model: any) => {
   const baseWhere = buildScope(model);
+
+  const applyCreateScope = (row: any) => ({
+    ...row,
+    ...buildCreateScope(model, row),
+  });
 
   return {
     findAll: (options: any = {}) =>
@@ -92,24 +112,12 @@ export const scoped = (model: any) => {
       }),
 
     create: (data: any, options: any = {}) =>
-      model.create(
-        {
-          ...data,
-          ...(baseWhere || {}),
-        },
-        options
-      ),
+      model.create(applyCreateScope(data), options),
 
     bulkCreate: (rows: any[], options = {}) =>
-      model.bulkCreate(
-        rows.map((row) => ({
-          ...row,
-          ...(baseWhere || {}),
-        })),
-        {
-          validate: true,
-          ...options,
-        }
-      ),
+      model.bulkCreate(rows.map(applyCreateScope), {
+        validate: true,
+        ...options,
+      }),
   };
 };

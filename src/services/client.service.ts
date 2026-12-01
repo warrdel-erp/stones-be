@@ -1,4 +1,5 @@
 import { Transaction } from "sequelize";
+import * as XLSX from "xlsx";
 import { sequelize } from "../config/database";
 import {
   COA_HEADERS,
@@ -55,8 +56,11 @@ type ClientRegistrationData = {
     email: string;
   };
   ledgerAccounts?: Array<{
-    key: string;
+    key?: string;
     name?: string;
+    type?: string;
+    subHeaderId?: number;
+    subHeaderName?: string;
     openingBalance?: number;
     openingDate?: Date | string;
   }>;
@@ -194,6 +198,130 @@ export const getClientById = async (id: number) => {
   const client = await clientRepository.getClientById(id);
   if (!client) throw new AppError("Client not found", 404);
   return client;
+};
+
+export const parseLedgerAccountsFile = (fileBuffer: Buffer) => {
+  const workbook = XLSX.read(fileBuffer, { type: "buffer" });
+  if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+    throw new AppError("No sheets found in the uploaded file", 400);
+  }
+
+  const sheetName = workbook.SheetNames[0];
+  const worksheet = workbook.Sheets[sheetName];
+  const rawRows: any[] = XLSX.utils.sheet_to_json(worksheet);
+
+  if (!rawRows || rawRows.length === 0) {
+    throw new AppError("No data found in the uploaded file", 400);
+  }
+
+  const todayStr = new Date().toISOString().split("T")[0];
+
+  const parsedAccounts: Array<{
+    name: string;
+    type: "dr" | "cr";
+    openingBalance: number;
+    openingDate: string;
+    subHeaderName?: string;
+    subHeaderId?: number;
+  }> = [];
+
+  for (const row of rawRows) {
+    const rawName = (
+      row["Account Name"] ||
+      row["account_name"] ||
+      row["AccountName"] ||
+      row["Account Title"] ||
+      row["AccountTitle"] ||
+      row["Name"] ||
+      row["name"] ||
+      ""
+    ).toString().trim();
+
+    if (!rawName) continue;
+
+    const rawType = (
+      row["Account Type"] ||
+      row["account_type"] ||
+      row["Type"] ||
+      row["type"] ||
+      row["Balance"] ||
+      "dr"
+    ).toString().trim().toLowerCase();
+    const type: "dr" | "cr" = rawType.includes("cr") || rawType === "credit" ? "cr" : "dr";
+
+    const rawAmount =
+      row["Amount"] !== undefined
+        ? row["Amount"]
+        : row["openingBalance"] !== undefined
+          ? row["openingBalance"]
+          : row["Opening Balance"] !== undefined
+            ? row["Opening Balance"]
+            : row["Balance"];
+
+    let amount = 0;
+    if (rawAmount !== undefined && rawAmount !== null && rawAmount !== "") {
+      if (typeof rawAmount === "number") {
+        amount = isNaN(rawAmount) ? 0 : Math.abs(rawAmount);
+      } else {
+        const clean = String(rawAmount).replace(/[^0-9.-]/g, "");
+        const num = parseFloat(clean);
+        amount = isNaN(num) ? 0 : Math.abs(num);
+      }
+    }
+
+    const rawDate =
+      row["Opening Date"] ||
+      row["openingDate"] ||
+      row["As of Date"] ||
+      row["Date"] ||
+      row["date"];
+
+    let dateStr = todayStr;
+    if (rawDate) {
+      if (typeof rawDate === "number") {
+        const d = new Date(Math.round((rawDate - 25569) * 86400 * 1000));
+        if (!isNaN(d.getTime())) {
+          dateStr = d.toISOString().split("T")[0];
+        }
+      } else {
+        const d = new Date(rawDate);
+        if (!isNaN(d.getTime())) {
+          dateStr = d.toISOString().split("T")[0];
+        }
+      }
+    }
+
+    const rawSubHeader = (
+      row["Subheader"] ||
+      row["subheader"] ||
+      row["Sub Header"] ||
+      row["Category"] ||
+      ""
+    ).toString().trim();
+
+    let subHeaderId: number | undefined;
+    if (rawSubHeader) {
+      const found = COA_SUB_HEADERS.find(
+        (sh) => sh.name.trim().toLowerCase() === rawSubHeader.toLowerCase()
+      );
+      if (found) subHeaderId = found.id;
+    }
+
+    parsedAccounts.push({
+      name: rawName,
+      type,
+      openingBalance: amount,
+      openingDate: dateStr,
+      subHeaderName: rawSubHeader || undefined,
+      subHeaderId,
+    });
+  }
+
+  if (parsedAccounts.length === 0) {
+    throw new AppError("No valid account rows found in the file.", 400);
+  }
+
+  return parsedAccounts;
 };
 
 export const getDefaultLedgerAccountsTemplate = () => {
@@ -367,23 +495,55 @@ export const getDefaultLedgerAccountsTemplate = () => {
 
 const createDefaultLedgerAccountsForClient = async (
   clientId: number,
-  clientAccounts: Array<{ key: string; name?: string; openingBalance?: number; openingDate?: Date | string }> = [],
+  clientAccounts: Array<{
+    key?: string;
+    name?: string;
+    type?: string;
+    subHeaderId?: number;
+    subHeaderName?: string;
+    openingBalance?: number;
+    openingDate?: Date | string;
+  }> = [],
   transaction: Transaction
 ) => {
-  const accountOpeningMap = new Map<string, { openingBalance?: number; openingDate?: Date | string; name?: string }>();
+  const accountOpeningMap = new Map<
+    string,
+    {
+      openingBalance?: number;
+      openingDate?: Date | string;
+      name?: string;
+      type?: string;
+      subHeaderId?: number;
+      subHeaderName?: string;
+    }
+  >();
+
   if (Array.isArray(clientAccounts)) {
     for (const acc of clientAccounts) {
-      if (acc && acc.key) {
-        accountOpeningMap.set(acc.key, acc);
+      if (acc) {
+        if (acc.key) {
+          accountOpeningMap.set(acc.key.toLowerCase(), acc);
+        }
+        if (acc.name && acc.name.trim()) {
+          accountOpeningMap.set(acc.name.trim().toLowerCase(), acc);
+        }
       }
     }
   }
 
   const template = getDefaultLedgerAccountsTemplate();
   const createdAccounts: any[] = [];
+  const processedKeys = new Set<string>();
 
+  // 1. Create standard template accounts, updated with custom values if provided
   for (const item of template) {
-    const custom = accountOpeningMap.get(item.key);
+    const custom =
+      accountOpeningMap.get(item.key.toLowerCase()) ||
+      (item.name ? accountOpeningMap.get(item.name.trim().toLowerCase()) : undefined);
+
+    processedKeys.add(item.key.toLowerCase());
+    if (item.name) processedKeys.add(item.name.trim().toLowerCase());
+
     const openingBalance =
       custom?.openingBalance !== undefined && custom?.openingBalance !== null
         ? Number(custom.openingBalance)
@@ -403,6 +563,53 @@ const createDefaultLedgerAccountsForClient = async (
 
     const createdAccount = await ledgerAccountRepository.createLedgerAccount(accountData, transaction);
     createdAccounts.push(createdAccount);
+  }
+
+  // 2. Create any custom accounts uploaded via Excel/CSV that are not in the default template
+  if (Array.isArray(clientAccounts)) {
+    for (const acc of clientAccounts) {
+      if (!acc || !acc.name || !acc.name.trim()) continue;
+
+      const keyOrName = (acc.key || acc.name).toLowerCase().trim();
+      const nameKey = acc.name.trim().toLowerCase();
+
+      if (processedKeys.has(keyOrName) || processedKeys.has(nameKey)) {
+        continue;
+      }
+
+      if (acc.key) processedKeys.add(acc.key.toLowerCase().trim());
+      processedKeys.add(nameKey);
+
+      let subHeaderId = acc.subHeaderId;
+      if (!subHeaderId && acc.subHeaderName) {
+        const found = COA_SUB_HEADERS.find(
+          (sh) => sh.name.trim().toLowerCase() === acc.subHeaderName!.trim().toLowerCase()
+        );
+        if (found) subHeaderId = found.id;
+      }
+      if (!subHeaderId) {
+        subHeaderId = 1; // Default to Cash and Cash Equivalents
+      }
+
+      const rawType = (acc.type || "").toLowerCase().trim();
+      const type = rawType === "cr" ? LEDGER_ACCOUNT_TYPES.CREDIT : LEDGER_ACCOUNT_TYPES.DEBIT;
+      const openingBalance =
+        acc.openingBalance !== undefined && acc.openingBalance !== null ? Number(acc.openingBalance) : 0;
+      const openingDate = acc.openingDate ? new Date(acc.openingDate) : new Date();
+
+      const customAccountData = {
+        name: acc.name.trim(),
+        clientId,
+        key: acc.key || undefined,
+        subHeaderId,
+        type,
+        openingBalance: isNaN(openingBalance) ? 0 : openingBalance,
+        openingDate: isNaN(openingDate.getTime()) ? new Date() : openingDate,
+      };
+
+      const createdAccount = await ledgerAccountRepository.createLedgerAccount(customAccountData as any, transaction);
+      createdAccounts.push(createdAccount);
+    }
   }
 
   return createdAccounts;
