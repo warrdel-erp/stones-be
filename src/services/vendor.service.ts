@@ -224,6 +224,8 @@ export const getAllBillsForVendor = async (vendorId: number) => {
           bill.referenceType == BILL_REFERENCE_TYPES.SIPL
             ? bill.sipl.purchaseOrder.clientPoNumber + "-" + bill.sipl.poSiplNumber
             : null,
+        siplId: bill.referenceType == BILL_REFERENCE_TYPES.SIPL ? bill.sipl?.id || null : null,
+        purchaseOrderId: bill.referenceType == BILL_REFERENCE_TYPES.SIPL ? bill.sipl?.purchaseOrderId || null : null,
         invoice: bill.invoice,
         invoiceDate: bill.invoiceDate,
         dueDate: bill.dueDate,
@@ -249,6 +251,8 @@ export const getAllBillsForVendor = async (vendorId: number) => {
         type: "sipl",
         subtype: "",
         sipl: sipl.purchaseOrder.clientPoNumber + "-" + sipl.poSiplNumber,
+        siplId: sipl.id,
+        purchaseOrderId: sipl.purchaseOrderId,
         invoice: sipl.supplierInvoiceNumber,
         invoiceDate: sipl.supplierInvoiceDate,
         dueDate: sipl.dueDate,

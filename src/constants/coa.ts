@@ -289,6 +289,14 @@ export const COA_HEADERS = [
     parent_id: 7,
     code: 730000,
   },
+  {
+    id: 30,
+    number: "2.5",
+    name: "Customer Advances / Contract Liabilities",
+    key: "customer_advances_contract_liabilities",
+    parent_id: 2,
+    code: 250000,
+  },
 ] as const;
 
 export const COA_SUB_HEADERS = [
@@ -1272,6 +1280,15 @@ export const COA_SUB_HEADERS = [
     parent_id: 5,
     code: 158000,
     type: "Dr"
+  },
+  {
+    id: 110,
+    number: "2.5.1",
+    name: "Customer Advances",
+    key: "customer_advances",
+    parent_id: 30,
+    code: 251000,
+    type: "Cr"
   },
 ] as const;
 

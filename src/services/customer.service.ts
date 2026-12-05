@@ -1,12 +1,13 @@
 import { Transaction, Op } from "sequelize";
 import { sequelize } from "../config/database";
-import { COA_SUB_HEADERS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
+import { COA_SUB_HEADERS, DEFAULT_LEDGER_ACCOUNT_KEYS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
 import { CUSTOMER_ADDRESS_TYPES, LEDGER_ACCOUNT_REFERENCE_TYPES, PAYMENT_BILL_REFERENCE_TYPES } from "../constants/tableTypes";
 import { AppError } from "../helper/appError";
 import { LedgerAccount } from "../models/ledgerAccount.model";
 import * as customerRepository from "../repositories/customer.repository";
 import * as customerAddressRepository from "../repositories/customerAddress.repository";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
+import * as ledgerAccountService from "./ledgerAccount.service";
 import * as customerAddressService from "../services/customerAddress.service";
 import * as soInvoiceRepository from "../repositories/soInvoice.repository";
 import * as paymentBillRepository from "../repositories/paymentBills.repository";
@@ -61,8 +62,9 @@ export const registerCustomer = async (customerData: any, addresses: any[], clie
       newAddresses = await customerAddressService.createBulkCustomerAddress(addresses, transaction);
     }
 
-    // Create Ledger Account data
+    // Create Ledger Account data (AR + Customer Advances)
     const ledgerAccount = await createLedgerAccountForCustomer(clientId, newCustomer, transaction);
+    await ledgerAccountService.getOrCreateCustomerAdvanceLedgerAccount(newCustomer, clientId, transaction);
 
     // If an S3 file was attached, mark it permanent (isTemp → false) within the same transaction
     if (customerData.imageFileId) {
@@ -255,6 +257,8 @@ export const getInvoicesByCustomerId = async (customerId: number) => {
       return {
         id: soInvoice.id,
         salesOrderId: soInvoice.salesOrderId,
+        packagingListId: soInvoice.packagingListId || null,
+        loadingOrderId: soInvoice.loadingOrderId || null,
         salesOrder: soInvoice.packagingList?.salesOrder || soInvoice.loadingOrder?.salesOrder || null,
         dueDate: soInvoice.packagingList?.expDeliveryDate || null,
         amount: finalAmount,
@@ -720,8 +724,41 @@ export const bulkUploadCustomers = async (fileBuffer: Buffer, userId: number, cl
       parentId: parentLedger.id,
     }));
 
-    // 9. Bulk create ledger accounts
+    // 9. Bulk create AR ledger accounts
     await ledgerAccountRepository.bulkCreateLedgerAccountsForBulkUpload(ledgerAccountsToCreate, transaction);
+
+    // 10. Bulk create Customer Advances child ledger accounts
+    const advanceSubHeaderId = COA_SUB_HEADERS.find((e) => e.key == "customer_advances")?.id;
+    if (advanceSubHeaderId) {
+      let advanceParentLedger = await ledgerAccountRepository.getLedgerAccountByFilterForBulkUpload({
+        key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES,
+        clientId,
+      }, transaction);
+
+      if (!advanceParentLedger) {
+        advanceParentLedger = await ledgerAccountRepository.createLedgerAccountForBulkUpload({
+          name: "Customer Advances",
+          key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES,
+          subHeaderId: advanceSubHeaderId,
+          clientId,
+          type: LEDGER_ACCOUNT_TYPES.CREDIT,
+          openingBalance: 0,
+          openingDate: new Date(),
+        }, transaction);
+      }
+
+      const advanceLedgerAccountsToCreate: any[] = createdCustomers.map((customer: any) => ({
+        name: customer.name,
+        subHeaderId: Number(advanceParentLedger.subHeaderId) || advanceSubHeaderId,
+        clientId,
+        type: LEDGER_ACCOUNT_TYPES.CREDIT,
+        referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE,
+        referenceId: customer.id,
+        parentId: advanceParentLedger.id,
+      }));
+
+      await ledgerAccountRepository.bulkCreateLedgerAccountsForBulkUpload(advanceLedgerAccountsToCreate, transaction);
+    }
 
     return { createdCustomersCount: createdCustomers.length };
   });

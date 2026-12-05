@@ -320,6 +320,15 @@ export const getInvoiceDetailsById = async (id: number, transaction?: Transactio
         include: ['customer', 'shippingAddress', 'soLocation', 'tradeServices']
       },
       {
+        association: "invoiceServices",
+        include: [
+          {
+            association: "service",
+            include: [{ association: "serviceCategory" }],
+          },
+        ],
+      },
+      {
         association: "salesOrderProducts",
         include: [
           {

@@ -13,6 +13,7 @@ import * as holdRepository from "../repositories/hold.repository";
 import * as notesRepository from "../repositories/notes.repository";
 import * as salesOrderRepository from "../repositories/salesOrder.repository";
 import * as salesOrderProductRepository from "../repositories/salesOrderProduct.repository";
+import * as salesOrderInvoiceServiceRepository from "../repositories/salesOrderInvoiceService.repository";
 import * as activityService from "../services/activity.service";
 import * as cartItemService from "../services/cartItem.service";
 import * as packagingListService from "../services/packagingList.service";
@@ -298,8 +299,124 @@ export const getSalesOrderByIdForCreateActualLO = async (id: number) => {
 export const getSalesOrderByIdForCreateInvoice = async (id: number) => {
   const salesOrder: any = (await salesOrderRepository.getSalesOrderByIdForCreateInvoice(id))?.get({ plain: true });
 
+  if (!salesOrder) {
+    return salesOrder;
+  }
+
+  const rawProducts: any[] = salesOrder.salesOrderProducts || [];
+  const plCodeMap = new Map<number, string>();
+  const loCodeMap = new Map<number, string>();
+
+  for (const sop of rawProducts) {
+    if (sop.packagingListId) {
+      plCodeMap.set(sop.packagingListId, sop.packagingList?.code || `PL #${sop.packagingListId}`);
+    }
+    if (sop.loadingOrderId) {
+      loCodeMap.set(sop.loadingOrderId, sop.loadingOrder?.code || `LO #${sop.loadingOrderId}`);
+    }
+  }
+
+  const plIds = Array.from(plCodeMap.keys());
+  const loIds = Array.from(loCodeMap.keys());
+
+  const orConditions: any[] = [
+    {
+      referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER,
+      referenceId: salesOrder.id,
+    },
+  ];
+  if (plIds.length > 0) {
+    orConditions.push({
+      referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
+      referenceId: { [Op.in]: plIds },
+    });
+  }
+  if (loIds.length > 0) {
+    orConditions.push({
+      referenceType: TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER,
+      referenceId: { [Op.in]: loIds },
+    });
+  }
+
+  const [tradeServiceInstances, billedServices] = await Promise.all([
+    scoped(models.TradeService).findAll({
+      where: { [Op.or]: orConditions },
+      include: [
+        {
+          association: "service",
+          include: [{ association: "serviceCategory" }],
+        },
+      ],
+      order: [["id", "ASC"]],
+    }),
+    salesOrderInvoiceServiceRepository.getBilledSourceServicesBySalesOrderId(salesOrder.id),
+  ]);
+
+  const billedMap = new Map<
+    number,
+    Array<{ invoiceId: number; invoiceCode: string; quantity: number; total: number }>
+  >();
+
+  for (const billedInstance of billedServices as any[]) {
+    const billed = billedInstance.get ? billedInstance.get({ plain: true }) : billedInstance;
+    if (!billed.sourceTradeServiceId) continue;
+    const list = billedMap.get(billed.sourceTradeServiceId) || [];
+    list.push({
+      invoiceId: billed.salesOrderInvoice?.id || billed.salesOrderInvoiceId,
+      invoiceCode: billed.salesOrderInvoice?.invoiceCode || `#${billed.salesOrderInvoiceId}`,
+      quantity: Number(billed.quantity || 1),
+      total: Number(billed.total || 0),
+    });
+    billedMap.set(billed.sourceTradeServiceId, list);
+  }
+
+  const allTradeServices = (tradeServiceInstances as any[]).map((ts) =>
+    ts.get ? ts.get({ plain: true }) : ts
+  );
+
+  // PL and LO services always come directly from their respective documents.
+  // SO-level services are included if they target 'salesOrder' (never copied to PL/LO).
+  const plLoServices = allTradeServices.filter(
+    (ts) =>
+      ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST ||
+      ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER
+  );
+
+  const soOnlyServices = allTradeServices.filter(
+    (ts) =>
+      ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER &&
+      ts.appliedTo === "salesOrder"
+  );
+
+  const mapService = (ts: any) => {
+    let sourceCode = salesOrder.code || `SO #${salesOrder.id}`;
+    if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
+      sourceCode = plCodeMap.get(ts.referenceId) || `PL #${ts.referenceId}`;
+    } else if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
+      sourceCode = loCodeMap.get(ts.referenceId) || `LO #${ts.referenceId}`;
+    }
+    const invoicedOn = billedMap.get(ts.id) || [];
+    return {
+      ...ts,
+      sourceTradeServiceId: ts.id,
+      sourceReferenceType: ts.referenceType,
+      sourceReferenceId: ts.referenceId,
+      sourceCode,
+      alreadyInvoiced: invoicedOn.length > 0,
+      invoicedOn,
+    };
+  };
+
+  salesOrder.availableServices = [
+    ...plLoServices.map(mapService),
+    ...soOnlyServices.map(mapService),
+  ];
+
   if (salesOrder?.salesOrderProducts) {
-    salesOrder.products = packagingListService.getNestedSalesOrderProductAccordingToIdAndUnitPrice(salesOrder.salesOrderProducts, salesOrder.discountPercentage);
+    salesOrder.products = packagingListService.getNestedSalesOrderProductAccordingToIdAndUnitPrice(
+      salesOrder.salesOrderProducts,
+      salesOrder.discountPercentage
+    );
     delete salesOrder.salesOrderProducts;
   }
   return salesOrder;

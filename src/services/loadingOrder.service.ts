@@ -16,6 +16,8 @@ import * as packagingListRepository from "../repositories/packagingList.reposito
 import * as salesOrderRepository from "../repositories/salesOrder.repository";
 import * as salesOrderProductRepository from "../repositories/salesOrderProduct.repository";
 import * as soInvoiceRepository from "../repositories/soInvoice.repository";
+import * as salesOrderInvoiceServiceRepository from "../repositories/salesOrderInvoiceService.repository";
+import { INVOICE_SERVICE_SOURCE_TYPES } from "../models/salesOrderInvoiceService.model";
 import * as termsConditionRepository from "../repositories/termsCondition.repository";
 import * as tradeServiceRepository from "../repositories/tradeService.repository";
 import * as tradeServiceService from "../services/tradeService.service";
@@ -275,6 +277,37 @@ export const invoiceLoadingOrder = async (id: number, clientId: number, location
       },
       transaction
     );
+
+    if (loadingOrder.tradeServices?.length) {
+      await salesOrderInvoiceServiceRepository.bulkCreateInvoiceServices(
+        loadingOrder.tradeServices.map((ts: any) => {
+          const chargeType: "fixed" | "variable" = ts.chargeType === "fixed" ? "fixed" : "variable";
+          const quantity = chargeType === "fixed" ? 1 : (Number(ts.quantity) || 1);
+          const price = Number(ts.price || 0);
+          const total = Number(ts.total ?? (chargeType === "fixed" ? price : decimal.decimalMultiply(price, quantity)));
+          const taxPercentage = Number(ts.taxPercentage || 0);
+          const taxAmount = Number(ts.taxAmount ?? decimal.decimalValueByPercentage(total, taxPercentage));
+          return {
+            salesOrderInvoiceId: invoice.id,
+            serviceId: Number(ts.serviceId),
+            sourceTradeServiceId: ts.id,
+            sourceReferenceType: INVOICE_SERVICE_SOURCE_TYPES.LOADING_ORDER,
+            sourceReferenceId: loadingOrder.id,
+            sourceCode: loadingOrder.code || `LO #${loadingOrder.id}`,
+            quantity,
+            price,
+            chargeType,
+            taxPercentage,
+            rateUnit: ts.rateUnit || null,
+            applyToCustomer: Boolean(ts.applyToCustomer),
+            total,
+            taxAmount,
+            clientId,
+          };
+        }),
+        transaction
+      );
+    }
 
     // Create Journal Entry for Invoice START
     const ledgerAccount: any = await ledgerAccountRepository.getLedgerAccountByFilter({

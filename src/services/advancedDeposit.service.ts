@@ -158,19 +158,15 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
             { transaction }
         );
 
-        let ledgerAccountForCustomerAdvances: any =
-            await ledgerAccountService.getCustomerAdvancesLedgerAccount(
+        const ledgerAccountForCustomerAdvances: any =
+            await ledgerAccountService.getOrCreateCustomerAdvanceLedgerAccount(
+                {
+                    id: salesOrder.customer.id,
+                    name: salesOrder.customer.name,
+                },
                 salesOrder.clientId,
                 transaction
             );
-
-        if (!ledgerAccountForCustomerAdvances) {
-            ledgerAccountForCustomerAdvances =
-                await ledgerAccountService.createCustomerAdvancesLedgerAccount(
-                    salesOrder.clientId,
-                    transaction
-                );
-        }
 
         const customerJournalEntry = await journalEntryRepository.create(
             {
@@ -357,26 +353,27 @@ export const settleAdvancedDeposit = async (
             );
 
             // Reclassify settled advance from Customer Advances (Liability) to Customer Receivable (AR)
-            let ledgerAccountForCustomerAdvances: any =
-                await ledgerAccountService.getCustomerAdvancesLedgerAccount(
-                    advancedDeposit.clientId,
-                    transaction
-                );
-
-            if (!ledgerAccountForCustomerAdvances) {
-                ledgerAccountForCustomerAdvances =
-                    await ledgerAccountService.createCustomerAdvancesLedgerAccount(
-                        advancedDeposit.clientId,
-                        transaction
-                    );
-            }
-
             const customerLedgerAccount: any =
                 await ledgerAccountRepository.getLedgerAccountByFilter(
                     {
                         referenceId: soInvoice.customerId,
                         referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER,
                     },
+                    transaction
+                );
+
+            const customerRecord: any = await scoped(models.Customer).findByPk(soInvoice.customerId, {
+                attributes: ['id', 'name'],
+                transaction,
+            });
+
+            const ledgerAccountForCustomerAdvances: any =
+                await ledgerAccountService.getOrCreateCustomerAdvanceLedgerAccount(
+                    {
+                        id: soInvoice.customerId,
+                        name: customerRecord?.name || customerLedgerAccount?.name || `Customer #${soInvoice.customerId}`,
+                    },
+                    advancedDeposit.clientId,
                     transaction
                 );
 

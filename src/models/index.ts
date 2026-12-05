@@ -50,6 +50,7 @@ import Delivery from "./Delivery.model";
 import ServiceCategory from "./serviceCategory.model";
 import Service from "./service.model";
 import TradeService, { TRADE_SERVICE_REFERENCE_TYPES } from "./tradeService.model";
+import SalesOrderInvoiceService from "./salesOrderInvoiceService.model";
 import GenericProduct from "./genericProduct.model";
 import CreditDebitNote from "./creditDebitNote.model";
 import CreditDebitNoteSettlement from "./creditDebitNoteSettlement.model";
@@ -206,6 +207,7 @@ Vendor.hasOne(LedgerAccount, { foreignKey: "referenceId", as: "ledgerAccount", c
 
 // Ledger account belongs to one Vendor and one vendor has one ledger account.
 Customer.hasOne(LedgerAccount, { foreignKey: "referenceId", as: "ledgerAccount", constraints: false, scope: { referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER } });
+Customer.hasOne(LedgerAccount, { foreignKey: "referenceId", as: "advanceLedgerAccount", constraints: false, scope: { referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE } });
 
 // PurchaseOrder-User (one 'User' have multiple 'PurchaseOrder') (one 'PurchaseOrder' have one 'User')
 User.hasMany(PurchaseOrder, { foreignKey: "userId" });
@@ -643,6 +645,14 @@ Client.hasMany(SalesOrderInvoice, { foreignKey: "clientId", as: "salesOrderInvoi
 // SalesOrderInvoice has many SalesOrderProduct
 SalesOrderInvoice.hasMany(SalesOrderProduct, { foreignKey: "salesOrderInvoiceId", as: "salesOrderProducts" });
 SalesOrderProduct.belongsTo(SalesOrderInvoice, { foreignKey: "salesOrderInvoiceId", as: "salesOrderInvoice" });
+
+// SalesOrderInvoice has many SalesOrderInvoiceService (immutable snapshot of invoiced services)
+SalesOrderInvoice.hasMany(SalesOrderInvoiceService, { foreignKey: "salesOrderInvoiceId", as: "invoiceServices" });
+SalesOrderInvoiceService.belongsTo(SalesOrderInvoice, { foreignKey: "salesOrderInvoiceId", as: "salesOrderInvoice" });
+SalesOrderInvoiceService.belongsTo(Service, { foreignKey: "serviceId", as: "service" });
+Service.hasMany(SalesOrderInvoiceService, { foreignKey: "serviceId", as: "salesOrderInvoiceServices" });
+SalesOrderInvoiceService.belongsTo(TradeService, { foreignKey: "sourceTradeServiceId", as: "sourceTradeService" });
+SalesOrderInvoiceService.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 
 // Truck belongs to One Client (One Client can have many Trucks)
 Truck.belongsTo(Client, { foreignKey: "clientId", as: "client" });
@@ -1201,6 +1211,7 @@ export {
   ServiceCategory,
   Service,
   TradeService,
+  SalesOrderInvoiceService,
   GenericProduct,
   CreditDebitNote,
   CreditDebitNoteSettlement,

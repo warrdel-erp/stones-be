@@ -1,5 +1,6 @@
 import { Op, Transaction } from "sequelize";
 import { COA_HEADERS, COA_SUB_HEADERS, COA_TYPES, DEFAULT_LEDGER_ACCOUNT_KEYS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
+import { LEDGER_ACCOUNT_REFERENCE_TYPES } from "../constants/tableTypes";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
 import * as journalEntriesRepository from "../repositories/journalEntry.repository";
 
@@ -187,6 +188,7 @@ export const getCustomerAdvancesLedgerAccount = async (clientId: number, transac
   return await ledgerAccountRepository.getLedgerAccountByFilter(
     {
       clientId,
+      parentId: null,
       [Op.or]: [
         { key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES },
         { name: "Customer Advances" },
@@ -197,7 +199,7 @@ export const getCustomerAdvancesLedgerAccount = async (clientId: number, transac
 };
 
 export const createCustomerAdvancesLedgerAccount = async (clientId: number, transaction?: Transaction) => {
-  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "deferred_income_refund_liabilities")?.id!;
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "customer_advances")?.id!;
   return await ledgerAccountRepository.createLedgerAccount(
     {
       name: "Customer Advances",
@@ -205,6 +207,60 @@ export const createCustomerAdvancesLedgerAccount = async (clientId: number, tran
       key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES,
       subHeaderId,
       type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getOrCreateCustomerAdvancesLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  let parentLedger: any = await getCustomerAdvancesLedgerAccount(clientId, transaction);
+  if (!parentLedger) {
+    parentLedger = await createCustomerAdvancesLedgerAccount(clientId, transaction);
+  }
+  return parentLedger;
+};
+
+export const getCustomerAdvanceLedgerAccount = async (
+  customerId: number,
+  clientId: number,
+  transaction?: Transaction
+) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      referenceId: customerId,
+      referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE,
+    },
+    transaction
+  );
+};
+
+export const getOrCreateCustomerAdvanceLedgerAccount = async (
+  customer: { id: number; name: string },
+  clientId: number,
+  transaction?: Transaction
+) => {
+  const existing = await getCustomerAdvanceLedgerAccount(customer.id, clientId, transaction);
+  if (existing) {
+    return existing;
+  }
+
+  const parentLedger: any = await getOrCreateCustomerAdvancesLedgerAccount(clientId, transaction);
+  const subHeaderId =
+    Number(parentLedger.subHeaderId) ||
+    COA_SUB_HEADERS.find((e) => e.key === "customer_advances")?.id!;
+
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: customer.name,
+      subHeaderId,
+      clientId,
+      type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE,
+      referenceId: customer.id,
+      parentId: parentLedger.id,
       openingBalance: 0,
       openingDate: new Date(),
     },

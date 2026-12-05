@@ -6,7 +6,7 @@ import * as models from "../models";
 import { AppError } from "../helper/appError";
 import _ from "lodash";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
-import { COA_SUB_HEADERS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
+import { COA_SUB_HEADERS, DEFAULT_LEDGER_ACCOUNT_KEYS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
 import { LEDGER_ACCOUNT_REFERENCE_TYPES } from "../constants/tableTypes";
 
 const parseExcelDate = (val: any) => {
@@ -234,6 +234,39 @@ export const createMissingCustomersAndLedgers = async (
   }));
 
   await ledgerAccountRepository.bulkCreateLedgerAccountsForBulkUpload(ledgerAccountsToCreate, transaction);
+
+  // Also create Customer Advances child ledger accounts for the new customers
+  const advanceSubHeaderId = COA_SUB_HEADERS.find((e) => e.key == "customer_advances")?.id;
+  if (advanceSubHeaderId) {
+    let advanceParentLedger = await ledgerAccountRepository.getLedgerAccountByFilterForBulkUpload({
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES,
+      clientId,
+    }, transaction);
+
+    if (!advanceParentLedger) {
+      advanceParentLedger = await ledgerAccountRepository.createLedgerAccountForBulkUpload({
+        name: "Customer Advances",
+        key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES,
+        subHeaderId: advanceSubHeaderId,
+        clientId,
+        type: LEDGER_ACCOUNT_TYPES.CREDIT,
+        openingBalance: 0,
+        openingDate: new Date(),
+      }, transaction);
+    }
+
+    const advanceLedgerAccountsToCreate = createdCustomers.map((customer: any) => ({
+      name: customer.name,
+      subHeaderId: Number(advanceParentLedger.subHeaderId) || advanceSubHeaderId,
+      clientId,
+      type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE,
+      referenceId: customer.id,
+      parentId: advanceParentLedger.id,
+    }));
+
+    await ledgerAccountRepository.bulkCreateLedgerAccountsForBulkUpload(advanceLedgerAccountsToCreate, transaction);
+  }
 
   // Add the new customers to our customerMap so they can be referenced
   createdCustomers.forEach((customer: any) => {

@@ -12,6 +12,9 @@ import * as termsConditionRepository from "../repositories/termsCondition.reposi
 import * as inventoryProductRepository from "../repositories/inventoryProduct.repository";
 import * as packagingListRepository from "../repositories/packagingList.repository";
 import * as loadingOrderRepository from "../repositories/loadingOrder.repository";
+import * as salesOrderInvoiceServiceRepository from "../repositories/salesOrderInvoiceService.repository";
+import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
+import { INVOICE_SERVICE_SOURCE_TYPES } from "../models/salesOrderInvoiceService.model";
 import * as ledgerAccountService from "./ledgerAccount.service";
 import * as activityService from "./activity.service";
 import { sequelize } from "../config/database";
@@ -414,6 +417,10 @@ export const createSalesOrderInvoice = async (
     // Validate that none of the products are already invoiced, and that all have PL or LO assigned
     const affectedPlIds = new Set<number>();
     const affectedLoIds = new Set<number>();
+    const plCodeMap = new Map<number, string>();
+    const loCodeMap = new Map<number, string>();
+    const plSelectedCountMap = new Map<number, number>();
+    const loSelectedCountMap = new Map<number, number>();
 
     for (const prod of selectedProducts) {
       if (prod.salesOrderInvoiceId || prod.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED) {
@@ -422,8 +429,16 @@ export const createSalesOrderInvoice = async (
       if (!prod.packagingListId && !prod.loadingOrderId) {
         throw new AppError(`Product ${prod.id} is not assigned to any Pick List or Loading Order.`, 400);
       }
-      if (prod.packagingListId) affectedPlIds.add(prod.packagingListId);
-      if (prod.loadingOrderId) affectedLoIds.add(prod.loadingOrderId);
+      if (prod.packagingListId) {
+        affectedPlIds.add(prod.packagingListId);
+        plCodeMap.set(prod.packagingListId, prod.packagingList?.code || `PL #${prod.packagingListId}`);
+        plSelectedCountMap.set(prod.packagingListId, (plSelectedCountMap.get(prod.packagingListId) || 0) + 1);
+      }
+      if (prod.loadingOrderId) {
+        affectedLoIds.add(prod.loadingOrderId);
+        loCodeMap.set(prod.loadingOrderId, prod.loadingOrder?.code || `LO #${prod.loadingOrderId}`);
+        loSelectedCountMap.set(prod.loadingOrderId, (loSelectedCountMap.get(prod.loadingOrderId) || 0) + 1);
+      }
     }
 
     // Calculate totals using getTotalsOfSalesOrderProducts
@@ -446,32 +461,161 @@ export const createSalesOrderInvoice = async (
 
     const invoiceAmountObj = calcs.final;
 
-    // Services (passed in payload or default SO services)
-    let serviceTotals = 0;
-    let serviceTax = 0;
-    if (Array.isArray(data.services) && data.services.length) {
-      serviceTotals = decimal.decimalSum(
-        data.services.map((e: any) => {
-          const itemTotal =
-            e.total !== undefined && e.total !== null
-              ? Number(e.total)
-              : Number(e.price || 0) * (e.chargeType === "variable" ? (Number(e.quantity) || 1) : 1);
-          return itemTotal;
-        })
-      );
-      serviceTax = decimal.decimalSum(
-        data.services.map((e: any) => {
-          if (e.taxAmount !== undefined && e.taxAmount !== null) {
-            return Number(e.taxAmount);
+    // Resolve and normalize services to snapshot onto this invoice
+    const normalizedServices: Array<{
+      serviceId: number;
+      sourceTradeServiceId: number | null;
+      sourceReferenceType: "packagingList" | "loadingOrder" | "salesOrder" | null;
+      sourceReferenceId: number | null;
+      sourceCode: string | null;
+      quantity: number;
+      price: number;
+      chargeType: "fixed" | "variable";
+      taxPercentage: number;
+      rateUnit: string | null;
+      applyToCustomer: boolean;
+      total: number;
+      taxAmount: number;
+    }> = [];
+
+    const validSourceTypes = new Set<string>(Object.values(INVOICE_SERVICE_SOURCE_TYPES));
+
+    if (Array.isArray(data.services)) {
+      for (const s of data.services) {
+        if (!s?.serviceId) continue;
+        const chargeType: "fixed" | "variable" = s.chargeType === "fixed" ? "fixed" : "variable";
+        const quantity = chargeType === "fixed" ? 1 : (Number(s.quantity) || 1);
+        const price = Number(s.price || 0);
+        const itemTotal = chargeType === "fixed"
+          ? decimal.decimalAdd(price, 0)
+          : decimal.decimalMultiply(price, quantity);
+        const itemTaxPercentage =
+          s.taxPercentage !== undefined && s.taxPercentage !== null
+            ? Number(s.taxPercentage)
+            : Number(taxRate || 0);
+        const itemTaxAmount =
+          s.taxAmount !== undefined && s.taxAmount !== null
+            ? decimal.decimalAdd(Number(s.taxAmount), 0)
+            : decimal.decimalValueByPercentage(itemTotal, itemTaxPercentage);
+
+        const sourceReferenceType =
+          s.sourceReferenceType && validSourceTypes.has(s.sourceReferenceType)
+            ? (s.sourceReferenceType as "packagingList" | "loadingOrder" | "salesOrder")
+            : null;
+        const sourceReferenceId = s.sourceReferenceId ? Number(s.sourceReferenceId) : null;
+        let sourceCode: string | null = s.sourceCode || null;
+        if (!sourceCode && sourceReferenceType && sourceReferenceId) {
+          if (sourceReferenceType === INVOICE_SERVICE_SOURCE_TYPES.PACKAGING_LIST) {
+            sourceCode = plCodeMap.get(sourceReferenceId) || `PL #${sourceReferenceId}`;
+          } else if (sourceReferenceType === INVOICE_SERVICE_SOURCE_TYPES.LOADING_ORDER) {
+            sourceCode = loCodeMap.get(sourceReferenceId) || `LO #${sourceReferenceId}`;
+          } else if (sourceReferenceType === INVOICE_SERVICE_SOURCE_TYPES.SALES_ORDER) {
+            sourceCode = salesOrder.code || `SO #${salesOrder.id}`;
           }
-          const itemTotal =
-            e.total !== undefined && e.total !== null
-              ? Number(e.total)
-              : Number(e.price || 0) * (e.chargeType === "variable" ? (Number(e.quantity) || 1) : 1);
-          return (itemTotal * Number(taxRate || 0)) / 100;
-        })
+        }
+
+        normalizedServices.push({
+          serviceId: Number(s.serviceId),
+          sourceTradeServiceId: s.sourceTradeServiceId ? Number(s.sourceTradeServiceId) : null,
+          sourceReferenceType,
+          sourceReferenceId,
+          sourceCode,
+          quantity,
+          price,
+          chargeType,
+          taxPercentage: itemTaxPercentage,
+          rateUnit: s.rateUnit || null,
+          applyToCustomer: Boolean(s.applyToCustomer),
+          total: itemTotal,
+          taxAmount: itemTaxAmount,
+        });
+      }
+    } else if (data.services === undefined) {
+      // Fallback for callers that omit data.services: automatically copy unbilled services from affected PLs/LOs & SO
+      const orConditions: any[] = [
+        {
+          referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER,
+          referenceId: salesOrder.id,
+          appliedTo: "salesOrder",
+        },
+      ];
+      if (affectedPlIds.size > 0) {
+        orConditions.push({
+          referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
+          referenceId: { [Op.in]: Array.from(affectedPlIds) },
+        });
+      }
+      if (affectedLoIds.size > 0) {
+        orConditions.push({
+          referenceType: TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER,
+          referenceId: { [Op.in]: Array.from(affectedLoIds) },
+        });
+      }
+
+      const [sourceServices, alreadyBilled] = await Promise.all([
+        scoped(models.TradeService).findAll({
+          where: { [Op.or]: orConditions },
+          order: [["id", "ASC"]],
+          transaction,
+        }),
+        salesOrderInvoiceServiceRepository.getBilledSourceServicesBySalesOrderId(salesOrder.id, transaction),
+      ]);
+
+      const billedSourceIds = new Set<number>(
+        (alreadyBilled as any[])
+          .map((b) => (b.get ? b.get("sourceTradeServiceId") : b.sourceTradeServiceId))
+          .filter(Boolean)
       );
+
+      for (const tsInstance of sourceServices as any[]) {
+        const ts = tsInstance.get ? tsInstance.get({ plain: true }) : tsInstance;
+        const chargeType: "fixed" | "variable" = ts.chargeType === "fixed" ? "fixed" : "variable";
+        if (chargeType === "fixed" && billedSourceIds.has(ts.id)) {
+          continue;
+        }
+
+        let quantity = 1;
+        let sourceCode = salesOrder.code || `SO #${salesOrder.id}`;
+        if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
+          quantity = chargeType === "fixed" ? 1 : (plSelectedCountMap.get(ts.referenceId) || 1);
+          sourceCode = plCodeMap.get(ts.referenceId) || `PL #${ts.referenceId}`;
+        } else if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
+          quantity = chargeType === "fixed" ? 1 : (loSelectedCountMap.get(ts.referenceId) || 1);
+          sourceCode = loCodeMap.get(ts.referenceId) || `LO #${ts.referenceId}`;
+        } else {
+          quantity = chargeType === "fixed" ? 1 : (selectedProducts.length || 1);
+        }
+
+        const price = Number(ts.price || 0);
+        const itemTotal = chargeType === "fixed"
+          ? decimal.decimalAdd(price, 0)
+          : decimal.decimalMultiply(price, quantity);
+        const itemTaxPercentage =
+          ts.taxPercentage !== undefined && ts.taxPercentage !== null
+            ? Number(ts.taxPercentage)
+            : Number(taxRate || 0);
+        const itemTaxAmount = decimal.decimalValueByPercentage(itemTotal, itemTaxPercentage);
+
+        normalizedServices.push({
+          serviceId: Number(ts.serviceId),
+          sourceTradeServiceId: ts.id,
+          sourceReferenceType: ts.referenceType as "packagingList" | "loadingOrder" | "salesOrder",
+          sourceReferenceId: ts.referenceId,
+          sourceCode,
+          quantity,
+          price,
+          chargeType,
+          taxPercentage: itemTaxPercentage,
+          rateUnit: ts.rateUnit || null,
+          applyToCustomer: Boolean(ts.applyToCustomer),
+          total: itemTotal,
+          taxAmount: itemTaxAmount,
+        });
+      }
     }
+
+    const serviceTotals = decimal.decimalSum(normalizedServices.map((e) => e.total));
+    const serviceTax = decimal.decimalSum(normalizedServices.map((e) => e.taxAmount));
 
     const totalTaxable = decimal.decimalAdd(invoiceAmountObj.taxable, serviceTotals);
     const totalTax = decimal.decimalAdd(invoiceAmountObj.tax, serviceTax);
@@ -503,6 +647,18 @@ export const createSalesOrderInvoice = async (
       },
       transaction
     );
+
+    // Persist immutable snapshot of services on this invoice
+    if (normalizedServices.length > 0) {
+      await salesOrderInvoiceServiceRepository.bulkCreateInvoiceServices(
+        normalizedServices.map((s) => ({
+          ...s,
+          salesOrderInvoiceId: invoice.id,
+          clientId,
+        })),
+        transaction
+      );
+    }
 
     // Customer Ledger Account
     const ledgerAccount: any = await ledgerAccountRepository.getLedgerAccountByFilter({
@@ -742,16 +898,29 @@ export const createSalesOrderInvoice = async (
       }
     }
 
-    // 7. Create Journal Entries for Trade Services on Invoice (if any services passed)
-    if (Array.isArray(data.services) && data.services.length) {
-      for (const serviceItem of data.services) {
-        const serviceRecord: any = await models.Service.findByPk(serviceItem.serviceId, { transaction });
-        const serviceAmount =
-          serviceItem.chargeType === "fixed"
-            ? Number(serviceItem.price || 0)
-            : Number(serviceItem.price || 0) * (Number(serviceItem.quantity) || 1);
+    // 7. Create Journal Entries for Invoice Services
+    if (normalizedServices.length > 0) {
+      for (const serviceItem of normalizedServices) {
+        const serviceRecord: any = await scoped(models.Service).findOne({
+          where: { id: serviceItem.serviceId },
+          transaction,
+        });
+        const serviceAmount = serviceItem.total;
 
         if (serviceRecord?.ledgerAccountId && serviceAmount > 0) {
+          const svcEntryFor =
+            serviceItem.sourceReferenceType === INVOICE_SERVICE_SOURCE_TYPES.LOADING_ORDER
+              ? JOURNAL_ENTRY_FOR_TYPES.LOADING_ORDER
+              : serviceItem.sourceReferenceType === INVOICE_SERVICE_SOURCE_TYPES.PACKAGING_LIST
+                ? JOURNAL_ENTRY_FOR_TYPES.PACKAGING_LIST
+                : entryFor;
+          const svcEntryForId =
+            (serviceItem.sourceReferenceType === INVOICE_SERVICE_SOURCE_TYPES.LOADING_ORDER ||
+              serviceItem.sourceReferenceType === INVOICE_SERVICE_SOURCE_TYPES.PACKAGING_LIST) &&
+            serviceItem.sourceReferenceId
+              ? serviceItem.sourceReferenceId
+              : entryForId;
+
           // CR Service Revenue Account
           await journalEntryRepository.create(
             {
@@ -761,8 +930,8 @@ export const createSalesOrderInvoice = async (
               processType: JOURNAL_ENTRY_PROCESS_TYPE.SO_INVOICING,
               referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.LOADING_ORDER_INVOICE,
               referenceId: invoice.id,
-              entryFor,
-              entryForId,
+              entryFor: svcEntryFor,
+              entryForId: svcEntryForId,
               locationId: finalLocationId,
               partyLedgerAccountId: ledgerAccount.id,
             },
@@ -778,8 +947,8 @@ export const createSalesOrderInvoice = async (
               processType: JOURNAL_ENTRY_PROCESS_TYPE.SO_INVOICING,
               referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.LOADING_ORDER_INVOICE,
               referenceId: invoice.id,
-              entryFor,
-              entryForId,
+              entryFor: svcEntryFor,
+              entryForId: svcEntryForId,
               locationId: finalLocationId,
               partyLedgerAccountId: serviceRecord.ledgerAccountId,
             },

@@ -1302,3 +1302,14 @@ questions---
 19. Default trade service charges at SO level copied automatically to LO and PL.
 20. Service charge as per SO.
 21. New design
+
+---
+
+1. Invoice from two LO.
+2. location Id error in creating advanced deposit and PL.
+3. Remove discount from create SO.
+4. Number in stages of SO.
+5. In line amount show also amount before discount with cross.
+6. Change design also in create PL for PL.
+7. In Create PL it Is not showing tax on products.
+8. customer advances account

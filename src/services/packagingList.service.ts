@@ -17,6 +17,8 @@ import * as packagingListRepository from "../repositories/packagingList.reposito
 import * as salesOrderRepository from "../repositories/salesOrder.repository";
 import * as salesOrderProductRepository from "../repositories/salesOrderProduct.repository";
 import * as soInvoiceRepository from "../repositories/soInvoice.repository";
+import * as salesOrderInvoiceServiceRepository from "../repositories/salesOrderInvoiceService.repository";
+import { INVOICE_SERVICE_SOURCE_TYPES } from "../models/salesOrderInvoiceService.model";
 import * as termsConditionRepository from "../repositories/termsCondition.repository";
 import * as packagingListService from "../services/packagingList.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
@@ -592,6 +594,37 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       transaction
     );
 
+    if (!isPartialLO && packagingList?.tradeServices?.length) {
+      await salesOrderInvoiceServiceRepository.bulkCreateInvoiceServices(
+        packagingList.tradeServices.map((ts: any) => {
+          const chargeType: "fixed" | "variable" = ts.chargeType === "fixed" ? "fixed" : "variable";
+          const quantity = chargeType === "fixed" ? 1 : (Number(ts.quantity) || 1);
+          const price = Number(ts.price || 0);
+          const total = Number(ts.total ?? (chargeType === "fixed" ? price : decimal.decimalMultiply(price, quantity)));
+          const taxPercentage = Number(ts.taxPercentage || 0);
+          const taxAmount = Number(ts.taxAmount ?? decimal.decimalValueByPercentage(total, taxPercentage));
+          return {
+            salesOrderInvoiceId: invoice.id,
+            serviceId: Number(ts.serviceId),
+            sourceTradeServiceId: ts.id,
+            sourceReferenceType: INVOICE_SERVICE_SOURCE_TYPES.PACKAGING_LIST,
+            sourceReferenceId: packagingList.id,
+            sourceCode: packagingList.code || `PL #${packagingList.id}`,
+            quantity,
+            price,
+            chargeType,
+            taxPercentage,
+            rateUnit: ts.rateUnit || null,
+            applyToCustomer: Boolean(ts.applyToCustomer),
+            total,
+            taxAmount,
+            clientId,
+          };
+        }),
+        transaction
+      );
+    }
+
     // Create Journal Entry for Invoice START
     const ledgerAccount: any = await ledgerAccountRepository.getLedgerAccountByFilter({
       referenceId: packagingList.salesOrder.customerId,
@@ -972,20 +1005,21 @@ export async function autoSettleAdvancedDeposits(
     : null;
 
   let ledgerAccountForCustomerAdvances: any = null;
-  if (soInvoice?.clientId) {
+  if (soInvoice?.clientId && soInvoice?.customerId) {
+    const customerRecord: any = await scoped(models.Customer).findByPk(soInvoice.customerId, {
+      attributes: ["id", "name"],
+      transaction,
+    });
+
     ledgerAccountForCustomerAdvances =
-      await ledgerAccountService.getCustomerAdvancesLedgerAccount(
+      await ledgerAccountService.getOrCreateCustomerAdvanceLedgerAccount(
+        {
+          id: soInvoice.customerId,
+          name: customerRecord?.name || customerLedgerAccount?.name || `Customer #${soInvoice.customerId}`,
+        },
         soInvoice.clientId,
         transaction
       );
-
-    if (!ledgerAccountForCustomerAdvances) {
-      ledgerAccountForCustomerAdvances =
-        await ledgerAccountService.createCustomerAdvancesLedgerAccount(
-          soInvoice.clientId,
-          transaction
-        );
-    }
   }
 
   for (const deposit of deposits) {

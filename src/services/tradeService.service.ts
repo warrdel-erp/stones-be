@@ -97,7 +97,55 @@ export async function listTradeServices(filters: any = {}) {
     return { data, serviceTotal, serviceTax, serviceTotalWithTax };
 }
 
-export async function deleteTradeService(id: number) {
+export async function deleteTradeService(id: number, transaction?: Transaction) {
+    const existingTradeService = await tradeServiceRepository.getTradeServiceById(id, transaction);
+
+    if (!existingTradeService) {
+        throw new AppError("Trade Service not found", 404);
+    }
+
+    const existingData = existingTradeService.get({ plain: true });
+    const referenceType = existingData.referenceType;
+    const referenceId = existingData.referenceId;
+
+    if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
+        const packagingListInstance = await packagingListRepository.getPackagingListByIdSimple(referenceId, transaction);
+        const packagingList = packagingListInstance?.get({ plain: true });
+
+        if (!packagingList) {
+            throw new AppError("Packaging List not found", 404);
+        }
+        if (packagingList.stage === PACKAGING_LIST_STAGES.INVOICED) {
+            throw new AppError("Cannot delete Trade Service for an invoiced Packaging List", 400);
+        }
+    }
+
+    if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
+        const loadingOrderInstance = await loadingOrderRepository.getLoadingOrderByIdSimple(referenceId, transaction);
+        const loadingOrder = loadingOrderInstance?.get({ plain: true });
+
+        if (!loadingOrder) {
+            throw new AppError("Loading Order not found", 404);
+        }
+        if (loadingOrder.invoiced || loadingOrder.stage === PACKAGING_LIST_STAGES.INVOICED) {
+            throw new AppError("Cannot delete Trade Service for an invoiced Loading Order", 400);
+        }
+    }
+
+    if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.RETURN) {
+        const returnRecord = await returnRepository.getReturnById(referenceId, transaction);
+
+        if (!returnRecord) {
+            throw new AppError("Return not found", 404);
+        }
+
+        const returnData = returnRecord.get({ plain: true });
+
+        if (returnData.status !== RETURN_STATUS.INITIATED) {
+            throw new AppError("Cannot delete Trade Service for a return that is not in initiated status", 400);
+        }
+    }
+
     return tradeServiceRepository.deleteTradeServiceById(id);
 }
 

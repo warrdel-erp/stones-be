@@ -413,7 +413,7 @@ export const getDefaultLedgerAccountsTemplate = () => {
     {
       name: "Customer Advances",
       key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES,
-      subHeaderKey: "deferred_income_refund_liabilities",
+      subHeaderKey: "customer_advances",
       type: LEDGER_ACCOUNT_TYPES.CREDIT,
     },
     {

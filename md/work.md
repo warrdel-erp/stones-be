@@ -863,8 +863,14 @@ Email notification.
 
 ---
 
-1. Invoice from two LO.
 2. show return line on payment page. (If we are showing return for an invoice separate line then can user do payment of full invoice)
 3. Custom credit note
 4. Show status of stages in SO.
 5. sonarqube
+
+---
+
+1. Remove extra "Account receivable” parent account.
+2. In SIPL disable AI option before file upload and preview file also.
+3. In Payment all entities should be clickable.
+4. Show account creation in UI like for customer. (Background process should visible.)
