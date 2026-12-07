@@ -110,125 +110,6 @@ export async function listTradeServices(filters: any = {}) {
 
 export async function deleteTradeService(id: number) {
     return await withAuditEvent(AUDIT_EVENTS.TRADE_SERVICE_DELETE, async ({ transaction }) => {
-<<<<<<< HEAD
-
-    const existingTradeService = await tradeServiceRepository.getTradeServiceById(id, transaction);
-=======
-        return await tradeServiceRepository.deleteTradeServiceById(id, transaction);
-    });
-}
-
-export async function updateTradeService(id: number, data: any, transaction?: Transaction) {
-    const execute = async (tx: Transaction) => {
-        // Get existing trade service to check reference type
-        const existingTradeService = await tradeServiceRepository.getTradeServiceById(id, tx);
->>>>>>> f84de05334f0e468fb1358925c6c057566ac2c41
-
-        if (!existingTradeService) {
-            throw new AppError("Trade Service not found", 404);
-        }
-
-        const existingData = existingTradeService.get({ plain: true });
-        const referenceType = existingData.referenceType;
-        const referenceId = existingData.referenceId;
-
-        // Validate based on reference type (similar to create)
-        if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
-            const packagingListInstance = await packagingListRepository.getPackagingListByIdSimple(referenceId, tx);
-            const packagingList = packagingListInstance?.get({ plain: true });
-
-            if (!packagingList) {
-                throw new AppError("Packaging List not found", 404);
-            }
-            if (packagingList.stage === PACKAGING_LIST_STAGES.INVOICED) {
-                throw new AppError("Cannot update Trade Service for an invoiced Packaging List", 400);
-            }
-        }
-
-        if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
-            const loadingOrderInstance = await loadingOrderRepository.getLoadingOrderByIdSimple(referenceId, tx);
-            const loadingOrder = loadingOrderInstance?.get({ plain: true });
-
-            if (!loadingOrder) {
-                throw new AppError("Loading Order not found", 404);
-            }
-            if (loadingOrder.invoiced || loadingOrder.stage === PACKAGING_LIST_STAGES.INVOICED) {
-                throw new AppError("Cannot update Trade Service for an invoiced Loading Order", 400);
-            }
-        }
-
-        if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.RETURN) {
-            const returnRecord = await returnRepository.getReturnById(referenceId, tx);
-
-            if (!returnRecord) {
-                throw new AppError("Return not found", 404);
-            }
-
-            const returnData = returnRecord.get({ plain: true });
-
-            if (returnData.status !== RETURN_STATUS.INITIATED) {
-                throw new AppError("Cannot update Trade Service for a return that is not in initiated status", 400);
-            }
-        }
-
-        if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER) {
-            const salesOrder = await salesOrderRepository.getSimpleSalesOrder(referenceId, tx);
-
-            if (!salesOrder) {
-                throw new AppError("Sales Order not found", 404);
-            }
-        }
-
-        return tradeServiceRepository.updateTradeService(id, data, tx);
-    };
-
-    if (transaction) {
-        return await execute(transaction);
-    }
-<<<<<<< HEAD
-
-    const existingData = existingTradeService.get({ plain: true });
-    const referenceType = existingData.referenceType;
-    const referenceId = existingData.referenceId;
-
-    if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
-        const packagingListInstance = await packagingListRepository.getPackagingListByIdSimple(referenceId, transaction);
-        const packagingList = packagingListInstance?.get({ plain: true });
-
-        if (!packagingList) {
-            throw new AppError("Packaging List not found", 404);
-        }
-        if (packagingList.stage === PACKAGING_LIST_STAGES.INVOICED) {
-            throw new AppError("Cannot delete Trade Service for an invoiced Packaging List", 400);
-        }
-    }
-
-    if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
-        const loadingOrderInstance = await loadingOrderRepository.getLoadingOrderByIdSimple(referenceId, transaction);
-        const loadingOrder = loadingOrderInstance?.get({ plain: true });
-
-        if (!loadingOrder) {
-            throw new AppError("Loading Order not found", 404);
-        }
-        if (loadingOrder.invoiced || loadingOrder.stage === PACKAGING_LIST_STAGES.INVOICED) {
-            throw new AppError("Cannot delete Trade Service for an invoiced Loading Order", 400);
-        }
-    }
-
-    if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.RETURN) {
-        const returnRecord = await returnRepository.getReturnById(referenceId, transaction);
-
-        if (!returnRecord) {
-            throw new AppError("Return not found", 404);
-        }
-
-        const returnData = returnRecord.get({ plain: true });
-
-        if (returnData.status !== RETURN_STATUS.INITIATED) {
-            throw new AppError("Cannot delete Trade Service for a return that is not in initiated status", 400);
-        }
-    }
-        
         return await tradeServiceRepository.deleteTradeServiceById(id, transaction);
     });
 }
@@ -299,8 +180,6 @@ export async function updateTradeService(id: number, data: any, transaction?: Tr
     if (transaction) {
         return await execute(transaction);
     }
-=======
->>>>>>> f84de05334f0e468fb1358925c6c057566ac2c41
     return await withAuditEvent(AUDIT_EVENTS.TRADE_SERVICE_UPDATE, async ({ transaction: tx }) => {
         return await execute(tx);
     });
