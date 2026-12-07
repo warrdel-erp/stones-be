@@ -5,7 +5,7 @@ import * as salesOrderProductController from "../controllers/salesOrderProduct.c
 import { authenticateUser } from "../middleware/authMiddleware";
 
 import { validateRequest } from "../middleware/validationMiddleware";
-import { createSalesOrderSchema } from "../validators/salesOrder.validator";
+import { createSalesOrderSchema, updateSalesOrderDiscountSchema, updateSalesOrderSchema } from "../validators/salesOrder.validator";
 
 const router = Router();
 
@@ -33,9 +33,29 @@ router.get("/:id/summary", authenticateUser, salesOrderController.getSalesOrderS
 // Get SO by Id for Create LO
 router.get("/:id/forCreateLO", authenticateUser, salesOrderController.getSalesOrderByIdForCreateLO);
 router.get("/:id/forCreateActualLO", authenticateUser, salesOrderController.getSalesOrderByIdForCreateActualLO);
+router.get("/:id/forCreateInvoice", authenticateUser, salesOrderController.getSalesOrderByIdForCreateInvoice);
 
 // Update Sales Order Tax
 router.put("/:id/tax", authenticateUser, salesOrderController.updateSalesOrderTax);
+
+// Update Sales Order Discount
+router.put(
+  "/:id/discount",
+  authenticateUser,
+  validateRequest(updateSalesOrderDiscountSchema),
+  salesOrderController.updateSalesOrderDiscount
+);
+
+// Publish Sales Order
+router.put("/:id/publish", authenticateUser, salesOrderController.publishSalesOrder);
+
+// Update Sales Order
+router.put(
+  "/:id",
+  authenticateUser,
+  validateRequest(updateSalesOrderSchema),
+  salesOrderController.updateSalesOrder
+);
 
 // Get SO by Id
 router.get("/:id", authenticateUser, salesOrderController.getSalesOrderById);

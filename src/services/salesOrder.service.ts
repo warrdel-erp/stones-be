@@ -1,32 +1,35 @@
 import _ from "lodash";
-import { Transaction } from "sequelize";
+import { Op, Transaction } from "sequelize";
 import { sequelize } from "../config/database";
 import { SALES_TAX } from "../constants";
-import { SALE_ORDER_PRODUCT_STAGES, SALES_ORDER_STATUS, ACTIVITY_TYPE, ACTIVITY_REFERENCE_TYPE, HOLD_STAGES } from "../constants/tableTypes";
-import * as activityService from "../services/activity.service";
-import { getPercentageValueFromValue, removeDuplicatesWithUnitPrice } from "../helper";
+import { ACTIVITY_REFERENCE_TYPE, ACTIVITY_TYPE, HOLD_STAGES, SALES_ORDER_STATUS, SALE_ORDER_PRODUCT_STAGES } from "../constants/tableTypes";
+import { getPercentageValueFromValue } from "../helper";
+import { AppError } from "../helper/appError";
+import { decimalAdd } from "../helper/decimal";
+import * as models from "../models";
+import * as clientRepository from "../repositories/client.repository";
 import * as customerRepository from "../repositories/customer.repository";
+import * as holdRepository from "../repositories/hold.repository";
 import * as notesRepository from "../repositories/notes.repository";
 import * as salesOrderRepository from "../repositories/salesOrder.repository";
 import * as salesOrderProductRepository from "../repositories/salesOrderProduct.repository";
+import * as salesOrderInvoiceServiceRepository from "../repositories/salesOrderInvoiceService.repository";
+import * as activityService from "../services/activity.service";
 import * as cartItemService from "../services/cartItem.service";
-import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import * as packagingListService from "../services/packagingList.service";
-import * as holdRepository from "../repositories/hold.repository";
-import * as clientRepository from "../repositories/client.repository";
-import { AppError } from "../helper/appError";
-import * as models from "../models";
-import { decimalAdd } from "../helper/decimal";
+import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import { isHoldClosed } from "../utils/hold.util";
+import { isSalesOrderClosed, isSalesOrderDraft } from "../utils/salesOrder.util";
+import { scoped } from "../utils/scoped";
+import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
 
 
 import * as opportunityRepository from "../repositories/opportunity.repository";
 
 export const createSalesOrder = async (data: any, externalTransaction?: any) => {
-  console.log("hit 2")
 
   const transaction = externalTransaction || await sequelize.transaction();
-  console.log("hit 3")
+
   try {
     // Fetch customer to get taxId and paymentTermId
     if (data.customerId) {
@@ -177,6 +180,8 @@ export const getAllSalesOrders = async (
     data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, { ...cleanFilter, status: SALES_ORDER_STATUS.OPEN }, search);
   } else if (filter.tab == "CLOSED") {
     data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, { ...cleanFilter, status: SALES_ORDER_STATUS.CLOSED }, search);
+  } else if (filter.tab == "DRAFT") {
+    data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, { ...cleanFilter, status: SALES_ORDER_STATUS.DRAFT }, search);
   } else {
     data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, cleanFilter, search);
   }
@@ -188,6 +193,9 @@ export const getAllSalesOrders = async (
 
     salesOrder.calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(salesOrder.salesOrderProducts, salesOrder.discountPercentage, salesOrder?.tax?.value || salesOrder.salesOrderProducts[0]?.taxPercentage || 0);
     salesOrder.fulFilled = getPercentageValueFromValue(salesOrder.salesOrderProducts.length, salesOrder.salesOrderProducts.filter((e: any) => e.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED).length)
+
+    const internalNote = salesOrder.notes?.find((n: any) => n.type === "internal");
+    salesOrder.internalNotes = internalNote?.description || "";
 
     return salesOrder;
   }) as any;
@@ -270,6 +278,9 @@ export const getSalesOrderById = async (id: number) => {
   // delete salesOrder.salesOrderProducts because it is in products;
   delete salesOrder.salesOrderProducts;
 
+  const internalNote = salesOrder.notes?.find((n: any) => n.type === "internal");
+  salesOrder.internalNotes = internalNote?.description || "";
+
   return salesOrder;
 };
 
@@ -280,6 +291,132 @@ export const getSalesOrderByIdForCreateActualLO = async (id: number) => {
 
   if (salesOrder?.salesOrderProducts) {
     salesOrder.products = packagingListService.getNestedSalesOrderProductAccordingToIdAndUnitPrice(salesOrder.salesOrderProducts, salesOrder.discountPercentage);
+    delete salesOrder.salesOrderProducts;
+  }
+  return salesOrder;
+};
+
+export const getSalesOrderByIdForCreateInvoice = async (id: number) => {
+  const salesOrder: any = (await salesOrderRepository.getSalesOrderByIdForCreateInvoice(id))?.get({ plain: true });
+
+  if (!salesOrder) {
+    return salesOrder;
+  }
+
+  const rawProducts: any[] = salesOrder.salesOrderProducts || [];
+  const plCodeMap = new Map<number, string>();
+  const loCodeMap = new Map<number, string>();
+
+  for (const sop of rawProducts) {
+    if (sop.packagingListId) {
+      plCodeMap.set(sop.packagingListId, sop.packagingList?.code || `PL #${sop.packagingListId}`);
+    }
+    if (sop.loadingOrderId) {
+      loCodeMap.set(sop.loadingOrderId, sop.loadingOrder?.code || `LO #${sop.loadingOrderId}`);
+    }
+  }
+
+  const plIds = Array.from(plCodeMap.keys());
+  const loIds = Array.from(loCodeMap.keys());
+
+  const orConditions: any[] = [
+    {
+      referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER,
+      referenceId: salesOrder.id,
+    },
+  ];
+  if (plIds.length > 0) {
+    orConditions.push({
+      referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
+      referenceId: { [Op.in]: plIds },
+    });
+  }
+  if (loIds.length > 0) {
+    orConditions.push({
+      referenceType: TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER,
+      referenceId: { [Op.in]: loIds },
+    });
+  }
+
+  const [tradeServiceInstances, billedServices] = await Promise.all([
+    scoped(models.TradeService).findAll({
+      where: { [Op.or]: orConditions },
+      include: [
+        {
+          association: "service",
+          include: [{ association: "serviceCategory" }],
+        },
+      ],
+      order: [["id", "ASC"]],
+    }),
+    salesOrderInvoiceServiceRepository.getBilledSourceServicesBySalesOrderId(salesOrder.id),
+  ]);
+
+  const billedMap = new Map<
+    number,
+    Array<{ invoiceId: number; invoiceCode: string; quantity: number; total: number }>
+  >();
+
+  for (const billedInstance of billedServices as any[]) {
+    const billed = billedInstance.get ? billedInstance.get({ plain: true }) : billedInstance;
+    if (!billed.sourceTradeServiceId) continue;
+    const list = billedMap.get(billed.sourceTradeServiceId) || [];
+    list.push({
+      invoiceId: billed.salesOrderInvoice?.id || billed.salesOrderInvoiceId,
+      invoiceCode: billed.salesOrderInvoice?.invoiceCode || `#${billed.salesOrderInvoiceId}`,
+      quantity: Number(billed.quantity || 1),
+      total: Number(billed.total || 0),
+    });
+    billedMap.set(billed.sourceTradeServiceId, list);
+  }
+
+  const allTradeServices = (tradeServiceInstances as any[]).map((ts) =>
+    ts.get ? ts.get({ plain: true }) : ts
+  );
+
+  // PL and LO services always come directly from their respective documents.
+  // SO-level services are included if they target 'salesOrder' (never copied to PL/LO).
+  const plLoServices = allTradeServices.filter(
+    (ts) =>
+      ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST ||
+      ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER
+  );
+
+  const soOnlyServices = allTradeServices.filter(
+    (ts) =>
+      ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER &&
+      ts.appliedTo === "salesOrder"
+  );
+
+  const mapService = (ts: any) => {
+    let sourceCode = salesOrder.code || `SO #${salesOrder.id}`;
+    if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
+      sourceCode = plCodeMap.get(ts.referenceId) || `PL #${ts.referenceId}`;
+    } else if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
+      sourceCode = loCodeMap.get(ts.referenceId) || `LO #${ts.referenceId}`;
+    }
+    const invoicedOn = billedMap.get(ts.id) || [];
+    return {
+      ...ts,
+      sourceTradeServiceId: ts.id,
+      sourceReferenceType: ts.referenceType,
+      sourceReferenceId: ts.referenceId,
+      sourceCode,
+      alreadyInvoiced: invoicedOn.length > 0,
+      invoicedOn,
+    };
+  };
+
+  salesOrder.availableServices = [
+    ...plLoServices.map(mapService),
+    ...soOnlyServices.map(mapService),
+  ];
+
+  if (salesOrder?.salesOrderProducts) {
+    salesOrder.products = packagingListService.getNestedSalesOrderProductAccordingToIdAndUnitPrice(
+      salesOrder.salesOrderProducts,
+      salesOrder.discountPercentage
+    );
     delete salesOrder.salesOrderProducts;
   }
   return salesOrder;
@@ -418,6 +555,47 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
       }
     );
 
+    // Update taxPercentage on all TradeServices belonging to this SO's PLs and LOs
+    const pls: any[] = await scoped(models.PackagingList).findAll({
+      where: { salesOrderId: id },
+      attributes: ["id"],
+      transaction,
+    });
+    const plIds = pls.map((pl: any) => pl.id);
+
+    const los: any[] = await scoped(models.LoadingOrder).findAll({
+      where: { salesOrderId: id },
+      attributes: ["id"],
+      transaction,
+    });
+    const loIds = los.map((lo: any) => lo.id);
+
+    const tradeServiceConditions: any[] = [];
+    if (plIds.length > 0) {
+      tradeServiceConditions.push({
+        referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
+        referenceId: { [Op.in]: plIds },
+      });
+    }
+    if (loIds.length > 0) {
+      tradeServiceConditions.push({
+        referenceType: TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER,
+        referenceId: { [Op.in]: loIds },
+      });
+    }
+
+    if (tradeServiceConditions.length > 0) {
+      await scoped(models.TradeService).update(
+        { taxPercentage: taxMatch.value },
+        {
+          where: {
+            [Op.or]: tradeServiceConditions,
+          },
+          transaction,
+        }
+      );
+    }
+
     await activityService.logActivity(
       {
         clientId: salesOrder.clientId,
@@ -441,3 +619,218 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
     throw error;
   }
 };
+
+export const updateSalesOrderDiscount = async (
+  id: number,
+  discountPercentage: number,
+  clientId: number
+) => {
+  return await sequelize.transaction(async (transaction) => {
+    const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(id, transaction);
+    if (!salesOrder) {
+      throw new AppError("Sales Order not found", 404);
+    }
+    if (salesOrder.clientId !== clientId) {
+      throw new AppError("Unauthorized access to this Sales Order", 403);
+    }
+    if (isSalesOrderClosed(salesOrder)) {
+      throw new AppError("Cannot update discount on a closed Sales Order.", 400);
+    }
+
+    await salesOrder.update({ discountPercentage }, { transaction });
+
+    const editableStages = [
+      SALE_ORDER_PRODUCT_STAGES.SALES_ORDER,
+      SALE_ORDER_PRODUCT_STAGES.PACKAGING_LIST,
+      SALE_ORDER_PRODUCT_STAGES.LOADING_ORDER,
+    ];
+
+    const [updatedCount] = await scoped(models.SalesOrderProduct).update(
+      { soDiscountPercentage: discountPercentage },
+      {
+        where: {
+          salesOrderId: id,
+          clientId,
+          stage: {
+            [Op.in]: editableStages,
+          },
+        },
+        transaction,
+      }
+    );
+
+    const frozenCount = await scoped(models.SalesOrderProduct).count({
+      where: {
+        salesOrderId: id,
+        clientId,
+        stage: {
+          [Op.notIn]: editableStages,
+        },
+      },
+      transaction,
+    });
+
+    await activityService.logActivity(
+      {
+        clientId: salesOrder.clientId,
+        activityType: ACTIVITY_TYPE.SALES_ORDER_CREATION,
+        referenceId: salesOrder.id,
+        referenceType: ACTIVITY_REFERENCE_TYPE.SALES_ORDER,
+        title: "Sales Order Discount Updated",
+        description: `Sales Order #${salesOrder.clientSoNumber} discount was updated to ${discountPercentage}%.`,
+        locationId: salesOrder.locationId,
+      },
+      transaction
+    );
+
+    return {
+      id,
+      discountPercentage,
+      updatedCount,
+      frozenCount,
+    };
+  });
+};
+
+export const publishSalesOrder = async (
+  id: number,
+  clientId: number,
+  _accountId?: number
+) => {
+  return await sequelize.transaction(async (transaction) => {
+    const salesOrder: any = await scoped(models.SalesOrder).findOne({
+      where: { id, clientId },
+      transaction,
+    });
+    if (!salesOrder) {
+      throw new AppError("Sales Order not found", 404);
+    }
+
+    if (salesOrder.status === SALES_ORDER_STATUS.OPEN) {
+      throw new AppError("Sales Order is already confirmed.", 400);
+    }
+
+    if (isSalesOrderClosed(salesOrder)) {
+      throw new AppError(`Cannot confirm a ${salesOrder.status} Sales Order.`, 400);
+    }
+
+    if (!isSalesOrderDraft(salesOrder)) {
+      throw new AppError("Only DRAFT Sales Orders can be confirmed.", 400);
+    }
+
+    // Validate that at least one product has been added
+    const productCount = await scoped(models.SalesOrderProduct).count({
+      where: { salesOrderId: id, clientId },
+      transaction,
+    });
+
+    if (productCount === 0) {
+      throw new AppError("Cannot confirm Sales Order without adding at least one product.", 400);
+    }
+
+    await salesOrder.update({ status: SALES_ORDER_STATUS.OPEN }, { transaction });
+
+    await activityService.logActivity(
+      {
+        clientId: salesOrder.clientId,
+        activityType: ACTIVITY_TYPE.SALES_ORDER_CREATION,
+        referenceId: salesOrder.id,
+        referenceType: ACTIVITY_REFERENCE_TYPE.SALES_ORDER,
+        title: "Sales Order Confirmed",
+        description: `Sales Order #${salesOrder.clientSoNumber || salesOrder.id} was confirmed successfully.`,
+        locationId: salesOrder.locationId,
+      },
+      transaction
+    );
+
+    return await getSalesOrderById(id);
+  });
+};
+
+export const updateSalesOrder = async (
+  id: number,
+  data: {
+    deliveryType?: string;
+    shippingAddressId?: number | null;
+    customerPo?: string | null;
+    customerPoDate?: string | null;
+    expDeliveryDate?: string | null;
+    paymentTermId?: number | null;
+    deliveryNotes?: string | null;
+    internalNotes?: string | null;
+    internalNote?: string | null;
+  },
+  clientId: number
+) => {
+  return await sequelize.transaction(async (transaction) => {
+    const salesOrder: any = await scoped(models.SalesOrder).findOne({
+      where: { id, clientId },
+      transaction,
+    });
+
+    if (!salesOrder) {
+      throw new AppError("Sales Order not found", 404);
+    }
+
+    if (isSalesOrderClosed(salesOrder)) {
+      throw new AppError("Sales Order is closed or cancelled and cannot be edited.", 400);
+    }
+
+    const updateFields: any = {};
+    if (data.deliveryType !== undefined) updateFields.deliveryType = data.deliveryType;
+    if (data.shippingAddressId !== undefined) updateFields.shippingAddressId = data.shippingAddressId;
+    if (data.customerPo !== undefined) updateFields.customerPo = data.customerPo;
+    if (data.customerPoDate !== undefined) updateFields.customerPoDate = data.customerPoDate;
+    if (data.expDeliveryDate !== undefined) updateFields.expDeliveryDate = data.expDeliveryDate;
+    if (data.paymentTermId !== undefined) updateFields.paymentTermId = data.paymentTermId;
+    if (data.deliveryNotes !== undefined) updateFields.deliveryNotes = data.deliveryNotes;
+
+    if (Object.keys(updateFields).length > 0) {
+      await salesOrder.update(updateFields, { transaction });
+    }
+
+    const internalNoteText = data.internalNotes !== undefined ? data.internalNotes : data.internalNote;
+    if (internalNoteText !== undefined) {
+      const existingInternalNote: any = await notesRepository.findNoteByReference(
+        id,
+        "sales_order",
+        "internal",
+        transaction
+      );
+      if (existingInternalNote) {
+        if (internalNoteText) {
+          await notesRepository.updateNote(existingInternalNote.id, { description: internalNoteText }, transaction);
+        } else {
+          await notesRepository.deleteNote(existingInternalNote.id, transaction);
+        }
+      } else if (internalNoteText) {
+        await notesRepository.createNote(
+          {
+            description: internalNoteText,
+            type: "internal",
+            referenceType: "sales_order",
+            referenceId: id,
+            clientId,
+          },
+          transaction
+        );
+      }
+    }
+
+    await activityService.logActivity(
+      {
+        clientId: salesOrder.clientId,
+        activityType: ACTIVITY_TYPE.SALES_ORDER_CREATION,
+        referenceId: salesOrder.id,
+        referenceType: ACTIVITY_REFERENCE_TYPE.SALES_ORDER,
+        title: "Sales Order Updated",
+        description: `Sales Order #${salesOrder.clientSoNumber || salesOrder.id} details were updated.`,
+        locationId: salesOrder.locationId,
+      },
+      transaction
+    );
+
+    return await getSalesOrderById(id);
+  });
+};
+

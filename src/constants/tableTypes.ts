@@ -19,6 +19,7 @@ export const VENDOR_TYPES = {
 
 export const LEDGER_ACCOUNT_REFERENCE_TYPES = {
   CUSTOMER: "CUSTOMER",
+  CUSTOMER_ADVANCE: "CUSTOMER_ADVANCE",
   VENDOR: "VENDOR",
 } as const;
 
@@ -161,6 +162,7 @@ export const SALE_ORDER_PRODUCT_STAGES = {
 } as const;
 
 export const SALES_ORDER_STATUS = {
+  DRAFT: "draft",
   OPEN: "open",
   COMPLETED: "completed",
   CANCELLED: "cancelled",
@@ -209,6 +211,7 @@ export const DELIVERY_STATUS = {
 export const CREDIT_NOTE_REFERENCE_TYPES = {
   PAYMENT: "payment",
   SIPL: "sipl",
+  RETURN: "return",
 } as const;
 
 export const CREDIT_DEBIT_NOTE_ENTRY_FOR_TYPES = {

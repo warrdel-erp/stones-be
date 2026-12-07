@@ -24,11 +24,21 @@ export const getAllPayments = async (filters: any = {}, page: number, limit: num
           {
             model: models.Bill,
             as: "bill",
+            include: [
+              {
+                association: "sipl",
+                attributes: ["id", "purchaseOrderId", "invoiceCode"],
+              },
+            ],
           },
           {
             model: models.SalesOrderInvoice,
             as: "soInvoice",
-          }
+          },
+          {
+            model: models.AdvancedDeposit,
+            as: "advancedDeposit",
+          },
         ]
       },
       {
@@ -62,7 +72,13 @@ export const getPaymentById = async (id: number) => {
             association: 'sipl'
           },
           {
-            association: 'bill'
+            association: 'bill',
+            include: [
+              {
+                association: 'sipl',
+                attributes: ['id', 'purchaseOrderId', 'invoiceCode'],
+              },
+            ],
           },
           {
             association: 'soInvoice'

@@ -1251,18 +1251,65 @@ Univ
 13. existing machines RAM matrix analysis
 14. University Roles change bug.
 15. single and multi bin creation. with existing/delete individual feature.
-16. testing multiple hit failure.
+16. stone -> testing multiple hit failure.
 17. problem with duplicate number generation.
 18. unique Subject code constraint.
-19. University roles change bug.
-20. unique Email Ids
+19. University -> unique Email Ids
     1. remove students without users.
     2. remove deleted_at not null students and users with duplicate emails.
     3. applied constraint for non duplicacy.
-21. new client creation roles and permissions error.
-22. API tracking system.
-23. University auto logout issue.
-24. if we create LO from PL partially then PL's services will not be applied.
-25. token discussion in university.
-26. stone KT to Ajay. [ongoing]
-27. learning about testing and code quality.
+20. new client creation roles and permissions error.
+21. API tracking system.
+22. University auto logout issue.
+23. if we create LO from PL partially then PL's services will not be applied.
+24. token discussion in university.
+25. stone KT to Ajay.
+26. learning about testing and code quality.
+27. Deployment automation for dev.
+28. remove is_teacher from university.
+29. university deployment automation.
+30. new accounts in stone.
+
+questions---
+
+1. what is delivery charge.
+2. when would we decide to add customer write off's journal entry?
+3. if we'r creating invoice from multiple LO then their deliveries will be separate but invoice will be combined.
+4. what was delivery services changes.
+5. how would we show invoice button and show invoice button as it can't belong to one PL/LO now.
+6. what exact notification should we send? because there is not other user in here.
+
+---
+
+1. Auto selected customer address in SO creation.
+2. Give option of discount inside SO.
+3. return error resolved.
+4. return of paid invoice will create a credit note automatically.
+5. Give edit button in SO.
+6. Give print option in SO.
+7. First SO should be published then its other feature will be activated.
+8. FINAL UNIT PRICE -> selling price in discount.
+9. Total Inline Discount: -> Slab adjustment
+10. Show discounts in line of SO. (Inline and slab wise)
+11. Remove “Address line 2” 2 from here in Organisation.
+12. On header of SO -> contact person name, mobile, email, delivery address.
+13. Change PL/LO creation as per new design.
+14. Use kebab menu on approx each page.
+15. Tax edit option in new SO UI.
+16. Show “Back to List” button in SO on left side in footer.
+17. Tax on trade services in LO and PL (matching sales order products tax behavior).
+18. Billing is not showing invoices in SO.
+19. Default trade service charges at SO level copied automatically to LO and PL.
+20. Service charge as per SO.
+21. New design
+
+---
+
+1. Invoice from two LO.
+2. location Id error in creating advanced deposit and PL.
+3. Remove discount from create SO.
+4. Number in stages of SO.
+5. In line amount show also amount before discount with cross.
+6. Change design also in create PL for PL.
+7. In Create PL it Is not showing tax on products.
+8. customer advances account

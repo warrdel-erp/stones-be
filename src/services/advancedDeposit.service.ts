@@ -4,6 +4,8 @@ import SalesOrder from "../models/salesOrder.model";
 import Payment from "../models/payment.model";
 import PaymentBill from "../models/paymentBills.model";
 import * as journalEntryRepository from '../repositories/journalEntry.repository'
+import * as ledgerAccountRepository from '../repositories/ledgerAccount.repository'
+import * as ledgerAccountService from './ledgerAccount.service'
 import { PAYMENT_BILL_REFERENCE_TYPES, PAYMENT_TYPE, PAYEE_TYPE, JOURNAL_ENTRY_TYPE, JOURNAL_ENTRY_PROCESS_TYPE, JOURNAL_ENTRY_REFERENCE_TYPES, JOURNAL_ENTRY_FOR_TYPES, LEDGER_ACCOUNT_REFERENCE_TYPES, SALE_ORDER_PRODUCT_STAGES } from "../constants/tableTypes";
 import * as advancedDepositRepository from '../repositories/advancedDeposit.repository'
 import * as paymentBillsRepository from '../repositories/paymentBills.repository'
@@ -14,6 +16,7 @@ import { sumDecimal } from "../helper";
 import Decimal from "decimal.js";
 import { scoped } from "../utils/scoped";
 import { Op } from "sequelize";
+import { isSalesOrderDraft } from "../utils/salesOrder.util";
 interface CreateAdvancedDepositDTO {
     amount: number;
     salesOrderId: number;
@@ -80,7 +83,7 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
         // Validate sales order exists and get client info
         const salesOrder: any = await SalesOrder.findByPk(data.salesOrderId, {
             transaction,
-            attributes: ['id', 'clientId'],
+            attributes: ['id', 'clientId', 'status'],
             include: [
                 {
                     association: 'customer',
@@ -99,6 +102,10 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
 
         if (!salesOrder.clientId) {
             throw new Error("Sales order must be associated with a client");
+        }
+
+        if (isSalesOrderDraft(salesOrder)) {
+            throw new AppError("Cannot add advance deposit to an unconfirmed Sales Order. Please confirm the Sales Order first.", 400);
         }
 
         // Validate that the deposit amount does not exceed the uninvoiced SO product total (including tax)
@@ -151,6 +158,16 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
             { transaction }
         );
 
+        const ledgerAccountForCustomerAdvances: any =
+            await ledgerAccountService.getOrCreateCustomerAdvanceLedgerAccount(
+                {
+                    id: salesOrder.customer.id,
+                    name: salesOrder.customer.name,
+                },
+                salesOrder.clientId,
+                transaction
+            );
+
         const customerJournalEntry = await journalEntryRepository.create(
             {
                 amount: data.amount,
@@ -161,7 +178,7 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
                 referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.ADVANCE_DEPOSIT,
 
                 locationId,
-                partyLedgerAccountId: salesOrder.customer.ledgerAccount.id,
+                partyLedgerAccountId: ledgerAccountForCustomerAdvances.id,
 
                 processType: JOURNAL_ENTRY_PROCESS_TYPE.ADVANCE_DEPOSIT,
             },
@@ -171,7 +188,7 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
         const accountJournalEntry = await journalEntryRepository.create(
             {
                 amount: data.amount,
-                ledgerId: salesOrder.customer.ledgerAccount.id,
+                ledgerId: ledgerAccountForCustomerAdvances.id,
                 type: JOURNAL_ENTRY_TYPE.CR,
 
                 referenceId: advancedDeposit.id,
@@ -334,6 +351,62 @@ export const settleAdvancedDeposit = async (
                 },
                 { transaction }
             );
+
+            // Reclassify settled advance from Customer Advances (Liability) to Customer Receivable (AR)
+            const customerLedgerAccount: any =
+                await ledgerAccountRepository.getLedgerAccountByFilter(
+                    {
+                        referenceId: soInvoice.customerId,
+                        referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER,
+                    },
+                    transaction
+                );
+
+            const customerRecord: any = await scoped(models.Customer).findByPk(soInvoice.customerId, {
+                attributes: ['id', 'name'],
+                transaction,
+            });
+
+            const ledgerAccountForCustomerAdvances: any =
+                await ledgerAccountService.getOrCreateCustomerAdvanceLedgerAccount(
+                    {
+                        id: soInvoice.customerId,
+                        name: customerRecord?.name || customerLedgerAccount?.name || `Customer #${soInvoice.customerId}`,
+                    },
+                    advancedDeposit.clientId,
+                    transaction
+                );
+
+            if (customerLedgerAccount && ledgerAccountForCustomerAdvances) {
+                await journalEntryRepository.create(
+                    {
+                        amount: settlementAmount.toNumber(),
+                        ledgerId: ledgerAccountForCustomerAdvances.id,
+                        type: JOURNAL_ENTRY_TYPE.DR,
+                        referenceId: advancedDepositId,
+                        referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.ADVANCE_DEPOSIT,
+                        locationId: advancedDeposit.locationId || soInvoice.locationId,
+                        partyLedgerAccountId: customerLedgerAccount.id,
+                        processType: JOURNAL_ENTRY_PROCESS_TYPE.ADVANCE_DEPOSIT,
+                    },
+                    transaction
+                );
+
+                await journalEntryRepository.create(
+                    {
+                        amount: settlementAmount.toNumber(),
+                        ledgerId: customerLedgerAccount.id,
+                        type: JOURNAL_ENTRY_TYPE.CR,
+                        referenceId: advancedDepositId,
+                        referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.ADVANCE_DEPOSIT,
+                        locationId: advancedDeposit.locationId || soInvoice.locationId,
+                        partyLedgerAccountId: ledgerAccountForCustomerAdvances.id,
+                        processType: JOURNAL_ENTRY_PROCESS_TYPE.ADVANCE_DEPOSIT,
+                    },
+                    transaction
+                );
+            }
+
             createdSettlements.push(createdSettlement);
         }
 

@@ -27,3 +27,28 @@ export const createSalesOrderSchema = z.object({
 });
 
 export type CreateSalesOrderInput = z.infer<typeof createSalesOrderSchema>;
+
+export const updateSalesOrderDiscountSchema = z.object({
+  discountPercentage: z.coerce
+    .number({ required_error: "Discount percentage is required" })
+    .min(0, "Discount percentage cannot be negative")
+    .max(100, "Discount percentage cannot exceed 100")
+    .transform((v) => Math.round(v * 100) / 100),
+});
+
+export type UpdateSalesOrderDiscountInput = z.infer<typeof updateSalesOrderDiscountSchema>;
+
+export const updateSalesOrderSchema = z.object({
+  deliveryType: z.enum(Object.values(DELIVERY_TYPES) as [string, ...string[]]).optional(),
+  shippingAddressId: z.number().int().optional().nullable(),
+  customerPo: z.string().optional().nullable(),
+  customerPoDate: z.string().optional().nullable(),
+  expDeliveryDate: z.string().optional().nullable(),
+  paymentTermId: z.number().int().optional().nullable(),
+  deliveryNotes: z.string().optional().nullable(),
+  internalNotes: z.string().optional().nullable(),
+  internalNote: z.string().optional().nullable(),
+});
+
+export type UpdateSalesOrderInput = z.infer<typeof updateSalesOrderSchema>;
+

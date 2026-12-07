@@ -2,10 +2,24 @@ import { Request, Response } from "express";
 import catchAsync from "../helper/asyncCatch";
 import * as clientService from "../services/client.service";
 import { SuccessResponse } from "../helper/response";
+import { AppError } from "../helper/appError";
 
 export const registerClientHandler = catchAsync(async (req: Request, res: Response) => {
   const client = await clientService.registerClient(req.body);
   SuccessResponse(res, 201, "Client registered successfully", client);
+});
+
+export const getDefaultLedgerAccountsTemplateHandler = catchAsync(async (_req: Request, res: Response) => {
+  const accounts = clientService.getDefaultLedgerAccountsTemplate();
+  SuccessResponse(res, 200, "Default ledger accounts retrieved successfully", accounts);
+});
+
+export const parseLedgerUploadHandler = catchAsync(async (req: Request, res: Response) => {
+  if (!req.file) {
+    throw new AppError("No file uploaded. Please upload a CSV or Excel file.", 400);
+  }
+  const parsedAccounts = clientService.parseLedgerAccountsFile(req.file.buffer);
+  SuccessResponse(res, 200, "File parsed successfully", parsedAccounts);
 });
 
 /**

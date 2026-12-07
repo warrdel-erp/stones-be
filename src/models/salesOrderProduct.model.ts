@@ -1,15 +1,16 @@
 import { DataTypes } from "sequelize";
 import { sequelize } from "../config/database";
+import { SALE_ORDER_PRODUCT_STAGES } from "../constants/tableTypes";
+import { convertSqrInchToFt } from "../helper";
+import Client from "./client.model";
+import * as models from "./index";
 import InventoryProduct from "./inventoryProduct.model";
 import LoadingOrder from "./loadingOrder.model";
 import PackagingList from "./packagingList.model";
 import SalesOrder from "./salesOrder.model";
-import Client from "./client.model";
-import * as models from "./index";
-import { SALE_ORDER_PRODUCT_STAGES } from "../constants/tableTypes";
-import { convertSqrInchToFt, getPercentageValue } from "../helper";
+import SalesOrderInvoice from "./salesOrderInvoice.model";
 
-import * as decimals from '../helper/decimal'
+import * as decimals from '../helper/decimal';
 
 const SalesOrderProduct = sequelize.define(
   "sales_order_products",
@@ -96,6 +97,16 @@ const SalesOrderProduct = sequelize.define(
       allowNull: true,
       references: {
         model: LoadingOrder,
+        key: "id",
+      },
+      onUpdate: "CASCADE",
+      onDelete: "SET NULL",
+    },
+    salesOrderInvoiceId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: {
+        model: SalesOrderInvoice,
         key: "id",
       },
       onUpdate: "CASCADE",
@@ -217,6 +228,15 @@ const SalesOrderProduct = sequelize.define(
      * Kept per product so already invoiced products stay frozen when the line discount is changed.
      */
     lineDiscountPercentage: {
+      type: DataTypes.DECIMAL(15, 2),
+      allowNull: false,
+      defaultValue: 0,
+    },
+    /**
+     * Snapshot of the Sales Order discount taken at allocation / update time.
+     * Kept per product so already invoiced products stay frozen when the SO discount is changed.
+     */
+    soDiscountPercentage: {
       type: DataTypes.DECIMAL(15, 2),
       allowNull: false,
       defaultValue: 0,

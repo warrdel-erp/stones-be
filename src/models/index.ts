@@ -50,6 +50,7 @@ import Delivery from "./Delivery.model";
 import ServiceCategory from "./serviceCategory.model";
 import Service from "./service.model";
 import TradeService, { TRADE_SERVICE_REFERENCE_TYPES } from "./tradeService.model";
+import SalesOrderInvoiceService from "./salesOrderInvoiceService.model";
 import GenericProduct from "./genericProduct.model";
 import CreditDebitNote from "./creditDebitNote.model";
 import CreditDebitNoteSettlement from "./creditDebitNoteSettlement.model";
@@ -65,6 +66,8 @@ import GuestSelection from "./guestSelection.model";
 import GuestSelectionItem from "./guestSelectionItem.model";
 import TempAiExtractedSiplItem from "./tempAiExtractedSiplItem.model";
 import AccountPermission from "./AccountPermission.model";
+import Role from "./role.model";
+import RolePermission from "./rolePermission.model";
 import TermsCondition from "./termsCondition.model";
 import VendorContact from "./vendorContact.model";
 import WiringInstruction from "./wiringInstruction.model";
@@ -119,6 +122,19 @@ User.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 // User-AccountPermission relation
 Account.hasMany(AccountPermission, { foreignKey: "accountId", as: "permissions" });
 AccountPermission.belongsTo(Account, { foreignKey: "accountId", as: "account" });
+
+// Role & RolePermission associations
+Role.hasMany(RolePermission, { foreignKey: "roleId", as: "permissions" });
+RolePermission.belongsTo(Role, { foreignKey: "roleId", as: "role" });
+
+// User-Role association
+User.belongsTo(Role, { foreignKey: "roleId", as: "userRole" });
+Role.hasMany(User, { foreignKey: "roleId", as: "users" });
+
+// Company associations
+Company.belongsTo(Location, { foreignKey: "defaultLocationId", as: "defaultLocation" });
+Company.belongsTo(S3File, { foreignKey: "s3FileId", as: "logo" });
+Company.hasMany(User, { foreignKey: "companyId", as: "companyUsers" });
 
 // Define associations
 User.belongsTo(Account, { foreignKey: 'accountId', as: 'account' });
@@ -191,6 +207,7 @@ Vendor.hasOne(LedgerAccount, { foreignKey: "referenceId", as: "ledgerAccount", c
 
 // Ledger account belongs to one Vendor and one vendor has one ledger account.
 Customer.hasOne(LedgerAccount, { foreignKey: "referenceId", as: "ledgerAccount", constraints: false, scope: { referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER } });
+Customer.hasOne(LedgerAccount, { foreignKey: "referenceId", as: "advanceLedgerAccount", constraints: false, scope: { referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE } });
 
 // PurchaseOrder-User (one 'User' have multiple 'PurchaseOrder') (one 'PurchaseOrder' have one 'User')
 User.hasMany(PurchaseOrder, { foreignKey: "userId" });
@@ -625,6 +642,18 @@ LoadingOrder.hasOne(SalesOrderInvoice, { foreignKey: "loadingOrderId", as: "sale
 SalesOrderInvoice.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 Client.hasMany(SalesOrderInvoice, { foreignKey: "clientId", as: "salesOrderInvoices" });
 
+// SalesOrderInvoice has many SalesOrderProduct
+SalesOrderInvoice.hasMany(SalesOrderProduct, { foreignKey: "salesOrderInvoiceId", as: "salesOrderProducts" });
+SalesOrderProduct.belongsTo(SalesOrderInvoice, { foreignKey: "salesOrderInvoiceId", as: "salesOrderInvoice" });
+
+// SalesOrderInvoice has many SalesOrderInvoiceService (immutable snapshot of invoiced services)
+SalesOrderInvoice.hasMany(SalesOrderInvoiceService, { foreignKey: "salesOrderInvoiceId", as: "invoiceServices" });
+SalesOrderInvoiceService.belongsTo(SalesOrderInvoice, { foreignKey: "salesOrderInvoiceId", as: "salesOrderInvoice" });
+SalesOrderInvoiceService.belongsTo(Service, { foreignKey: "serviceId", as: "service" });
+Service.hasMany(SalesOrderInvoiceService, { foreignKey: "serviceId", as: "salesOrderInvoiceServices" });
+SalesOrderInvoiceService.belongsTo(TradeService, { foreignKey: "sourceTradeServiceId", as: "sourceTradeService" });
+SalesOrderInvoiceService.belongsTo(Client, { foreignKey: "clientId", as: "client" });
+
 // Truck belongs to One Client (One Client can have many Trucks)
 Truck.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 Client.hasMany(Truck, { foreignKey: "clientId", as: "trucks" });
@@ -803,6 +832,30 @@ CreditDebitNote.belongsTo(Payment, {
   as: "payment",
 });
 
+Return.hasOne(CreditDebitNote, {
+  foreignKey: "referenceId",
+  constraints: false,
+  scope: { referenceType: "return" },
+  as: "creditDebitNote",
+});
+CreditDebitNote.belongsTo(Return, {
+  foreignKey: "referenceId",
+  constraints: false,
+  as: "return",
+});
+
+Customer.hasMany(CreditDebitNote, {
+  foreignKey: "entryIdFor",
+  constraints: false,
+  scope: { entryFor: "customer" },
+  as: "creditDebitNotes",
+});
+CreditDebitNote.belongsTo(Customer, {
+  foreignKey: "entryIdFor",
+  constraints: false,
+  as: "customer",
+});
+
 
 // SoProductSwapHistory associations
 SoProductSwapHistory.belongsTo(SalesOrderProduct, { foreignKey: "salesProductId", as: "salesOrderProduct" });
@@ -883,6 +936,9 @@ GuestSelectionItem.belongsTo(GuestSelection, { foreignKey: "guestSelectionId", a
 GuestSelectionItem.belongsTo(InventoryProduct, { foreignKey: "inventoryProductId", as: "inventoryProduct" });
 InventoryProduct.hasMany(GuestSelectionItem, { foreignKey: "inventoryProductId", as: "guestSelectionItems" });
 
+GuestSelectionItem.belongsTo(Product, { foreignKey: "productId", as: "product" });
+Product.hasMany(GuestSelectionItem, { foreignKey: "productId", as: "guestSelectionItems" });
+
 PackagingList.hasMany(TradeService, { foreignKey: "referenceId", as: "tradeServices", constraints: false, scope: { referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST } })
 TradeService.belongsTo(PackagingList, { foreignKey: "referenceId", as: "packagingList", constraints: false, scope: { referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST } });
 
@@ -891,6 +947,9 @@ TradeService.belongsTo(LoadingOrder, { foreignKey: "referenceId", as: "loadingOr
 
 SIPL.hasMany(TradeService, { foreignKey: "referenceId", as: "tradeServices", constraints: false, scope: { referenceType: TRADE_SERVICE_REFERENCE_TYPES.SIPL } })
 TradeService.belongsTo(SIPL, { foreignKey: "referenceId", as: "sipl", constraints: false, scope: { referenceType: TRADE_SERVICE_REFERENCE_TYPES.SIPL } });
+
+SalesOrder.hasMany(TradeService, { foreignKey: "referenceId", as: "tradeServices", constraints: false, scope: { referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER } });
+TradeService.belongsTo(SalesOrder, { foreignKey: "referenceId", as: "salesOrder", constraints: false, scope: { referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER } });
 
 // Client-TermsCondition relation (one-to-one: one Client has one TermsCondition)
 Client.hasOne(TermsCondition, { foreignKey: "clientId", as: "termsCondition" });
@@ -1152,6 +1211,7 @@ export {
   ServiceCategory,
   Service,
   TradeService,
+  SalesOrderInvoiceService,
   GenericProduct,
   CreditDebitNote,
   CreditDebitNoteSettlement,
@@ -1183,4 +1243,6 @@ export {
   SalesOrderRequirementLine,
   ModelSequence,
   DocumentNumberingConfig,
+  Role,
+  RolePermission,
 };

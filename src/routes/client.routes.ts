@@ -2,12 +2,19 @@ import { Router } from "express";
 import * as clientController from "../controllers/client.controller";
 import { authenticateUser } from "../middleware/authMiddleware";
 import { validateRequest } from "../middleware/validationMiddleware";
+import { uploadCSV } from "../middleware/uploadMiddleware";
 import { deleteClientAccountSchema, registerClientSchema } from "../validators";
 
 const router = Router();
 
 // Route to register a new client
 router.post("/register", validateRequest(registerClientSchema), clientController.registerClientHandler);
+
+// Public route to get default ledger accounts template
+router.get("/default-ledger-accounts", clientController.getDefaultLedgerAccountsTemplateHandler);
+
+// Public route to parse Excel or CSV file during registration
+router.post("/parse-ledger-upload", uploadCSV.single("file"), clientController.parseLedgerUploadHandler);
 
 // Get all clients with pagination and optional search filtering
 router.get("/", clientController.getClients);

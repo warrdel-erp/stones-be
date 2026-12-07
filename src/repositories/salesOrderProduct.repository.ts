@@ -101,38 +101,72 @@ export const getTotalsOfSalesOrderProducts = (salesOrderProducts: any[], discoun
     quantities: { receiving: 0, packagingList: 0, loadingOrder: 0, final: 0 }
   };
 
+  const soDiscountBuckets = new Map<number, number>();
+  const plDiscountBuckets = new Map<number, number>();
+  const loDiscountBuckets = new Map<number, number>();
+  const finalDiscountBuckets = new Map<number, number>();
+
   for (const salesOrderProduct of salesOrderProducts) {
     const pInlineDiscount = Number(salesOrderProduct.discountPercentage) || 0;
     const pLineDiscount = Number(salesOrderProduct.lineDiscountPercentage) || 0;
+    const pSoDiscount =
+      salesOrderProduct.soDiscountPercentage !== undefined && salesOrderProduct.soDiscountPercentage !== null
+        ? Number(salesOrderProduct.soDiscountPercentage) || 0
+        : Number(discountPercentage) || 0;
 
     // Order of discounts: product (inline) discount -> requirement line discount -> SO discount.
-    const addProductDiscounts = (stage: { inlineDiscountAmount: number; productDiscountAmount: number; lineDiscountAmount: number }, baseAmount: number) => {
+    const addProductDiscounts = (
+      stage: { inlineDiscountAmount: number; productDiscountAmount: number; lineDiscountAmount: number },
+      baseAmount: number,
+      buckets: Map<number, number>
+    ) => {
       const productDiscount = decimals.decimalValueByPercentage(baseAmount, pInlineDiscount, 2);
       const afterProduct = decimals.decimalSubtractDP(baseAmount, productDiscount, 2);
       const lineDiscount = decimals.decimalValueByPercentage(afterProduct, pLineDiscount, 2);
+      const inlineTotal = decimals.decimalAddDP(productDiscount, lineDiscount, 2);
+      const afterInline = decimals.decimalSubtractDP(baseAmount, inlineTotal, 2);
       stage.productDiscountAmount = decimals.decimalAddDP(stage.productDiscountAmount, productDiscount, 2);
       stage.lineDiscountAmount = decimals.decimalAddDP(stage.lineDiscountAmount, lineDiscount, 2);
-      stage.inlineDiscountAmount = decimals.decimalAddDP(stage.inlineDiscountAmount, decimals.decimalAddDP(productDiscount, lineDiscount, 2), 2);
+      stage.inlineDiscountAmount = decimals.decimalAddDP(stage.inlineDiscountAmount, inlineTotal, 2);
+      if (pSoDiscount > 0 && afterInline > 0) {
+        buckets.set(pSoDiscount, decimals.decimalAddDP(buckets.get(pSoDiscount) || 0, afterInline, 2));
+      }
     };
 
     const amt = Number(salesOrderProduct.amount) || 0;
     calcs.soReceiving.subTotal = decimals.decimalAddDP(calcs.soReceiving.subTotal, amt, 2);
-    addProductDiscounts(calcs.soReceiving, amt);
+    addProductDiscounts(calcs.soReceiving, amt, soDiscountBuckets);
 
     calcs.receiving.total = decimals.decimalAddDP(calcs.receiving.total, Number(salesOrderProduct.inventoryProduct?.assetValue) || 0, 2);
 
     const plAmt = Number(salesOrderProduct.plAmount) || 0;
     calcs.packagingList.subTotal = decimals.decimalAddDP(calcs.packagingList.subTotal, plAmt, 2);
-    addProductDiscounts(calcs.packagingList, plAmt);
+    addProductDiscounts(calcs.packagingList, plAmt, plDiscountBuckets);
 
     const loAmt = Number(salesOrderProduct.loAmount) || 0;
     calcs.loadingOrder.subTotal = decimals.decimalAddDP(calcs.loadingOrder.subTotal, loAmt, 2);
-    addProductDiscounts(calcs.loadingOrder, loAmt);
+    addProductDiscounts(calcs.loadingOrder, loAmt, loDiscountBuckets);
+
+    // Active stage amount for final composite (prefers LO if assigned, otherwise PL, otherwise SO receiving)
+    let activeAmt = 0;
+    if (salesOrderProduct.loadingOrderId && loAmt > 0) {
+      activeAmt = loAmt;
+    } else if (plAmt > 0) {
+      activeAmt = plAmt;
+    } else {
+      activeAmt = amt;
+    }
+    calcs.final.subTotal = decimals.decimalAddDP(calcs.final.subTotal, activeAmt, 2);
+    addProductDiscounts(calcs.final, activeAmt, finalDiscountBuckets);
 
     if (salesOrderProduct.isSlabType) {
       calcs.quantities.receiving = decimals.decimalAddDP(calcs.quantities.receiving, Number(salesOrderProduct.receivingAreaSqFt) || 0, 2);
       calcs.quantities.packagingList = decimals.decimalAddDP(calcs.quantities.packagingList, Number(salesOrderProduct.plSqrFt) || 0, 2);
       calcs.quantities.loadingOrder = decimals.decimalAddDP(calcs.quantities.loadingOrder, Number(salesOrderProduct.loSqrFt) || 0, 2);
+      const activeQty = (salesOrderProduct.loadingOrderId && Number(salesOrderProduct.loSqrFt) > 0)
+        ? Number(salesOrderProduct.loSqrFt) || 0
+        : (Number(salesOrderProduct.plSqrFt) || Number(salesOrderProduct.receivingAreaSqFt) || 0);
+      calcs.quantities.final = decimals.decimalAddDP(calcs.quantities.final, activeQty, 2);
     } else {
       calcs.quantities.receiving = decimals.decimalAddDP(calcs.quantities.receiving, 1, 2);
       if (salesOrderProduct.loAmount) {
@@ -141,24 +175,24 @@ export const getTotalsOfSalesOrderProducts = (salesOrderProducts: any[], discoun
       if (salesOrderProduct.plAmount) {
         calcs.quantities.packagingList = decimals.decimalAddDP(calcs.quantities.packagingList, 1, 2);
       }
+      calcs.quantities.final = decimals.decimalAddDP(calcs.quantities.final, 1, 2);
     }
   }
 
   // --- Calculate Discounts ---
-  if (discountPercentage > 0) {
-    const soAfterInline = decimals.decimalSubtractDP(calcs.soReceiving.subTotal, calcs.soReceiving.inlineDiscountAmount, 2);
-    calcs.soReceiving.discountAmount = decimals.decimalValueByPercentage(soAfterInline, discountPercentage, 2);
+  const sumBucketDiscounts = (buckets: Map<number, number>) => {
+    let totalDiscount = 0;
+    for (const [discPct, afterInlineSum] of buckets.entries()) {
+      const discAmt = decimals.decimalValueByPercentage(afterInlineSum, discPct, 2);
+      totalDiscount = decimals.decimalAddDP(totalDiscount, discAmt, 2);
+    }
+    return totalDiscount;
+  };
 
-    const plAfterInline = decimals.decimalSubtractDP(calcs.packagingList.subTotal, calcs.packagingList.inlineDiscountAmount, 2);
-    calcs.packagingList.discountAmount = decimals.decimalValueByPercentage(plAfterInline, discountPercentage, 2);
-
-    const loAfterInline = decimals.decimalSubtractDP(calcs.loadingOrder.subTotal, calcs.loadingOrder.inlineDiscountAmount, 2);
-    calcs.loadingOrder.discountAmount = decimals.decimalValueByPercentage(loAfterInline, discountPercentage, 2);
-  } else {
-    calcs.soReceiving.discountAmount = 0;
-    calcs.packagingList.discountAmount = 0;
-    calcs.loadingOrder.discountAmount = 0;
-  }
+  calcs.soReceiving.discountAmount = sumBucketDiscounts(soDiscountBuckets);
+  calcs.packagingList.discountAmount = sumBucketDiscounts(plDiscountBuckets);
+  calcs.loadingOrder.discountAmount = sumBucketDiscounts(loDiscountBuckets);
+  calcs.final.discountAmount = sumBucketDiscounts(finalDiscountBuckets);
 
 
   // --- Calculate Taxes ---
@@ -174,10 +208,15 @@ export const getTotalsOfSalesOrderProducts = (salesOrderProducts: any[], discoun
   calcs.loadingOrder.taxable = loAmountAfterDiscount;
   calcs.loadingOrder.tax = decimals.decimalValueByPercentage(loAmountAfterDiscount, taxPercentage, 2);
 
+  let finalAmountAfterDiscount = decimals.decimalSubtractDP(decimals.decimalSubtractDP(calcs.final.subTotal, calcs.final.inlineDiscountAmount, 2), calcs.final.discountAmount, 2);
+  calcs.final.taxable = finalAmountAfterDiscount;
+  calcs.final.tax = decimals.decimalValueByPercentage(finalAmountAfterDiscount, taxPercentage, 2);
+
   // --- Calculate Totals ---
   calcs.soReceiving.total = decimals.decimalAddDP(soAmountAfterDiscount, calcs.soReceiving.tax, 2);
   calcs.packagingList.total = decimals.decimalAddDP(plAmountAfterDiscount, calcs.packagingList.tax, 2);
   calcs.loadingOrder.total = decimals.decimalAddDP(loAmountAfterDiscount, calcs.loadingOrder.tax, 2);
+  calcs.final.total = decimals.decimalAddDP(finalAmountAfterDiscount, calcs.final.tax, 2);
 
   // Determine final quantities and final totals based on availability
   if (calcs.loadingOrder.subTotal > 0) {

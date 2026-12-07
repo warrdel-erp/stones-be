@@ -1,52 +1,54 @@
-import { INVENTORY_ITEM_STATUS, PAYMENT_TERMS, SALES_TAX } from "../constants";
+import { INVENTORY_ITEM_STATUS, SALES_TAX } from "../constants";
 import { AppError } from "../helper/appError";
 import * as notesRepository from "../repositories/notes.repository";
 
 import _ from "lodash";
-import { Transaction, WhereOptions, Op } from "sequelize";
+import { Transaction, WhereOptions } from "sequelize";
 import { sequelize } from "../config/database";
 import * as models from "../models";
 
+import * as decimal from '../helper/decimal';
+import * as deliveryRepository from "../repositories/delivery.repository";
 import * as inventoryProductRepository from "../repositories/inventoryProduct.repository";
 import * as journalEntryRepository from "../repositories/journalEntry.repository";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
-import * as packagingListRepository from "../repositories/packagingList.repository";
 import * as loadingOrderRepository from "../repositories/loadingOrder.repository";
+import * as packagingListRepository from "../repositories/packagingList.repository";
+import * as salesOrderRepository from "../repositories/salesOrder.repository";
 import * as salesOrderProductRepository from "../repositories/salesOrderProduct.repository";
 import * as soInvoiceRepository from "../repositories/soInvoice.repository";
-import * as deliveryRepository from "../repositories/delivery.repository";
+import * as salesOrderInvoiceServiceRepository from "../repositories/salesOrderInvoiceService.repository";
+import { INVOICE_SERVICE_SOURCE_TYPES } from "../models/salesOrderInvoiceService.model";
 import * as termsConditionRepository from "../repositories/termsCondition.repository";
 import * as packagingListService from "../services/packagingList.service";
-import * as salesOrderService from "../services/salesOrder.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
+import * as tradeServiceRepository from "../repositories/tradeService.repository";
 import * as tradeServiceService from '../services/tradeService.service';
-import * as decimal from '../helper/decimal'
+import { isSalesOrderDraft } from "../utils/salesOrder.util";
 
+import Decimal from "decimal.js";
 import { DEFAULT_LEDGER_ACCOUNT_KEYS } from "../constants/coa";
 import {
-  DELIVERY_STATUS,
+  ACTIVITY_REFERENCE_TYPE,
+  ACTIVITY_TYPE,
   JOURNAL_ENTRY_FOR_TYPES,
   JOURNAL_ENTRY_PROCESS_TYPE,
   JOURNAL_ENTRY_REFERENCE_TYPES,
   JOURNAL_ENTRY_SUB_REFERENCE_TYPES,
   JOURNAL_ENTRY_TYPE,
   LEDGER_ACCOUNT_REFERENCE_TYPES,
-  PACKAGING_LIST_STAGES,
   NOTES_REFERENCE_TYPES,
   NOTES_TYPE,
-  SALE_ORDER_PRODUCT_STAGES,
-  ACTIVITY_TYPE,
-  ACTIVITY_REFERENCE_TYPE,
+  PACKAGING_LIST_STAGES,
+  SALE_ORDER_PRODUCT_STAGES
 } from "../constants/tableTypes";
-import * as activityService from "../services/activity.service";
-import { getPercentageValue, removeDuplicatesWithUnitPrice, sumDecimal } from "../helper";
-import { Return } from "../models";
+import { getPercentageValue, removeDuplicatesWithUnitPrice } from "../helper";
+import { Return, SalesOrderInvoice, LoadingOrder, PackagingList } from "../models";
 import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
-import { createJournalEntriesForTradeServicesOfPackagingList } from "./journalEntry.service";
-import * as salesOrderInvoiceService from "./salesOrderInvoice.service";
-import * as advancedDepositService from "./advancedDeposit.service";
-import Decimal from "decimal.js";
+import * as activityService from "../services/activity.service";
 import { scoped } from "../utils/scoped";
+import { createJournalEntriesForTradeServicesOfPackagingList } from "./journalEntry.service";
+import * as ledgerAccountService from "./ledgerAccount.service";
 
 // Create new LO
 export const createPackagingList = async (data: any) => {
@@ -55,6 +57,14 @@ export const createPackagingList = async (data: any) => {
   try {
 
     const { salesOrderId } = await salesOrderProductService.validateSalesOrderProducts(data.soProducts);
+
+    const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction);
+    if (!salesOrder) {
+      throw new AppError("Sales Order not found", 404);
+    }
+    if (isSalesOrderDraft(salesOrder)) {
+      throw new AppError("Cannot create a Pick List for an unconfirmed Sales Order. Please confirm the Sales Order first.", 400);
+    }
 
     let packagingList: any = await packagingListRepository.createPackagingList({ ...data, salesOrderId }, transaction);
 
@@ -71,6 +81,36 @@ export const createPackagingList = async (data: any) => {
         "sale",
         transaction
       );
+    } else {
+      const soServices: any[] = await scoped(models.TradeService).findAll({
+        where: {
+          referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER,
+          referenceId: salesOrderId,
+        },
+        transaction,
+      });
+
+      const applicableSoServices = soServices.filter(
+        (s: any) => !s.appliedTo || s.appliedTo === 'packagingList' || s.appliedTo === 'all'
+      );
+
+      for (const soService of applicableSoServices) {
+        const quantity = soService.chargeType === 'variable' ? (data.soProducts?.length || 1) : 1;
+        await tradeServiceRepository.createTradeService(
+          {
+            referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
+            referenceId: packagingList.id,
+            serviceId: soService.serviceId,
+            chargeType: soService.chargeType,
+            price: soService.price,
+            quantity,
+            rateUnit: soService.rateUnit,
+            taxPercentage: salesOrder.taxId ? (SALES_TAX.find((e) => e.id == salesOrder.taxId)?.value || 0) : 0,
+            clientId: data.clientId || salesOrder.clientId,
+          },
+          transaction
+        );
+      }
     }
 
     // -------------------- 
@@ -155,6 +195,76 @@ export const getPackagingListById = async (id: number) => {
   packagingList.products = getNestedSalesOrderProductAccordingToIdAndUnitPrice(packagingList.salesOrderProducts, packagingList.salesOrder?.discountPercentage);
 
   return packagingList;
+};
+
+// Get packaging list / loading order document with sales order products for initiating a return
+export const getPackagingListForInitiateReturn = async (
+  id: number,
+  options: { isInvoice?: boolean; isLo?: boolean } = {}
+) => {
+  let isLo = options.isLo;
+  let targetId = id;
+  let invoiceInstance: any = null;
+
+  if (options.isInvoice) {
+    invoiceInstance = await SalesOrderInvoice.findByPk(id);
+    if (!invoiceInstance) {
+      throw new AppError("Invoice not found.", 404);
+    }
+    if (invoiceInstance.loadingOrderId) {
+      isLo = true;
+      targetId = invoiceInstance.loadingOrderId;
+    } else if (invoiceInstance.packagingListId) {
+      isLo = false;
+      targetId = invoiceInstance.packagingListId;
+    } else {
+      throw new AppError("Invoice has no associated Packaging List or Loading Order.", 400);
+    }
+  } else if (isLo === undefined) {
+    const possibleInvoice: any = await SalesOrderInvoice.findByPk(id);
+    if (possibleInvoice && (possibleInvoice.loadingOrderId || possibleInvoice.packagingListId)) {
+      invoiceInstance = possibleInvoice;
+      if (possibleInvoice.loadingOrderId) {
+        isLo = true;
+        targetId = possibleInvoice.loadingOrderId;
+      } else {
+        isLo = false;
+        targetId = possibleInvoice.packagingListId;
+      }
+    } else {
+      const possiblePl = await PackagingList.findByPk(id);
+      if (possiblePl) {
+        isLo = false;
+        targetId = id;
+      } else {
+        isLo = true;
+        targetId = id;
+      }
+    }
+  }
+
+  const doc = await packagingListRepository.getDocForInitiateReturn(targetId, isLo);
+
+  if (!doc) {
+    throw new AppError(`${isLo ? "Loading Order" : "Packaging List"} does not exist.`, 404);
+  }
+
+  if (!doc.salesOrderInvoice && invoiceInstance) {
+    doc.salesOrderInvoice = invoiceInstance.get({ plain: true });
+  }
+
+  doc.calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(
+    doc.salesOrderProducts || [],
+    doc.salesOrder?.discountPercentage,
+    doc.salesOrderProducts?.[0]?.salesOrder?.tax?.value || doc.salesOrderProducts?.[0]?.taxPercentage || 0
+  );
+
+  doc.products = getNestedSalesOrderProductAccordingToIdAndUnitPrice(
+    doc.salesOrderProducts || [],
+    doc.salesOrder?.discountPercentage
+  );
+
+  return doc;
 };
 
 // Get packaging list with salesOrderProducts, which are available for return as per returnId.
@@ -388,7 +498,7 @@ export function getNestedSalesOrderProductAccordingToIdAndUnitPrice(salesOrderPr
 
     return {
       ...product,
-      
+
       salesOrderProduct: salesOrderProductsAsPerProduct,
       calculations,
       totalQuantity: calculations.quantities.packagingList,
@@ -425,6 +535,10 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       throw new AppError("Cannot invoice Packaging List as it is already invoiced.", 400);
     }
 
+    if (isSalesOrderDraft(packagingList.salesOrder)) {
+      throw new AppError("Cannot invoice a Packaging List for an unconfirmed Sales Order.", 400);
+    }
+
     // Filter products that are not assigned to a loading order.
     const allProducts = packagingList.salesOrderProducts || [];
     const productsToInvoice = allProducts.filter((p: any) => p.loadingOrderId === null);
@@ -445,11 +559,16 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
     const invoiceAmountObj = packagingList.calculations.packagingList;
 
     let serviceTotals = 0;
+    let serviceTax = 0;
 
     // If partial LO was created from this PL, PL's services are not applicable during invoice from PL
     if (!isPartialLO && packagingList?.tradeServices?.length) {
       serviceTotals = decimal.decimalSum(packagingList.tradeServices.map((e: any) => e.total));
+      serviceTax = decimal.decimalSum(packagingList.tradeServices.map((e: any) => e.taxAmount || 0));
     }
+
+    const totalTaxable = decimal.decimalAdd(invoiceAmountObj.taxable, serviceTotals);
+    const totalTax = decimal.decimalAdd(invoiceAmountObj.tax, serviceTax);
 
     // Fetch terms and conditions
     const termsRecord: any = await termsConditionRepository.getTermsConditionByFilter({ clientId }, transaction);
@@ -464,8 +583,8 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
         customerId: packagingList.salesOrder.customerId,
         packagingListId: packagingList.id,
         amount: invoiceAmountObj.subTotal - (invoiceAmountObj.inlineDiscountAmount || 0),
-        taxableAmount: invoiceAmountObj.taxable,
-        taxValue: invoiceAmountObj.tax,
+        taxableAmount: totalTaxable,
+        taxValue: totalTax,
         totalServiceCharges: serviceTotals,
         salesOrderId: packagingList.salesOrder.id,
         discountPercentage: packagingList.salesOrder.discountPercentage,
@@ -474,6 +593,37 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       },
       transaction
     );
+
+    if (!isPartialLO && packagingList?.tradeServices?.length) {
+      await salesOrderInvoiceServiceRepository.bulkCreateInvoiceServices(
+        packagingList.tradeServices.map((ts: any) => {
+          const chargeType: "fixed" | "variable" = ts.chargeType === "fixed" ? "fixed" : "variable";
+          const quantity = chargeType === "fixed" ? 1 : (Number(ts.quantity) || 1);
+          const price = Number(ts.price || 0);
+          const total = Number(ts.total ?? (chargeType === "fixed" ? price : decimal.decimalMultiply(price, quantity)));
+          const taxPercentage = Number(ts.taxPercentage || 0);
+          const taxAmount = Number(ts.taxAmount ?? decimal.decimalValueByPercentage(total, taxPercentage));
+          return {
+            salesOrderInvoiceId: invoice.id,
+            serviceId: Number(ts.serviceId),
+            sourceTradeServiceId: ts.id,
+            sourceReferenceType: INVOICE_SERVICE_SOURCE_TYPES.PACKAGING_LIST,
+            sourceReferenceId: packagingList.id,
+            sourceCode: packagingList.code || `PL #${packagingList.id}`,
+            quantity,
+            price,
+            chargeType,
+            taxPercentage,
+            rateUnit: ts.rateUnit || null,
+            applyToCustomer: Boolean(ts.applyToCustomer),
+            total,
+            taxAmount,
+            clientId,
+          };
+        }),
+        transaction
+      );
+    }
 
     // Create Journal Entry for Invoice START
     const ledgerAccount: any = await ledgerAccountRepository.getLedgerAccountByFilter({
@@ -487,7 +637,7 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       clientId,
     });
 
-    const customerTax = packagingList.salesOrder.tax || 0;
+    const customerTax = packagingList.salesOrder?.tax || (packagingList.salesOrder?.taxId ? SALES_TAX.find((e: any) => e.id === packagingList.salesOrder.taxId) : null) || 0;
 
     // -------- Journal entry for Services ------------
     const tradeServices = packagingList.tradeServices;
@@ -548,10 +698,10 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
 
     // }
 
-    // Journal Entry for with tax.
+    // Journal Entry for with tax (Goods total + service tax).
     await journalEntryRepository.create(
       {
-        amount: invoiceAmountObj.total,
+        amount: decimal.decimalAdd(invoiceAmountObj.total, serviceTax),
         ledgerId: ledgerAccount.id,
         type: JOURNAL_ENTRY_TYPE.DR,
 
@@ -569,10 +719,10 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       transaction
     );
 
-    // Journal Entry for Without tax.
+    // Journal Entry for Without tax (Gross Revenue before discounts).
     await journalEntryRepository.create(
       {
-        amount: invoice.amount,
+        amount: invoiceAmountObj.subTotal,
         ledgerId: ledgerAccountForGoodsSold.id,
         type: JOURNAL_ENTRY_TYPE.CR,
 
@@ -590,6 +740,48 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       transaction
     );
 
+    const totalDiscountAmount = decimal.decimalAddDP(
+      invoiceAmountObj.inlineDiscountAmount || 0,
+      invoiceAmountObj.discountAmount || 0,
+      2
+    );
+
+    if (totalDiscountAmount > 0) {
+      let ledgerAccountForSalesDiscounts: any =
+        await ledgerAccountService.getSalesDiscountsLedgerAccount(
+          clientId,
+          transaction
+        );
+
+      if (!ledgerAccountForSalesDiscounts) {
+        ledgerAccountForSalesDiscounts =
+          await ledgerAccountService.createSalesDiscountsLedgerAccount(
+            clientId,
+            transaction
+          );
+      }
+
+      await journalEntryRepository.create(
+        {
+          amount: totalDiscountAmount,
+          ledgerId: ledgerAccountForSalesDiscounts.id,
+          type: JOURNAL_ENTRY_TYPE.DR,
+
+          // reference
+          referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.PACKAGING_LIST_INVOICE,
+          referenceId: invoice.id,
+
+          entryFor: JOURNAL_ENTRY_FOR_TYPES.PACKAGING_LIST,
+          entryForId: packagingList.id,
+
+          processType: JOURNAL_ENTRY_PROCESS_TYPE.SO_INVOICING,
+          locationId,
+          partyLedgerAccountId: ledgerAccount.id,
+        },
+        transaction
+      );
+    }
+
     // Get ledger account for State tax.
     const ledgerAccountForStateTax: any = await ledgerAccountRepository.getLedgerAccountByFilter({
       key: DEFAULT_LEDGER_ACCOUNT_KEYS.STATE_TAX,
@@ -602,10 +794,14 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       clientId,
     });
 
+    const stateTaxRate = customerTax?.stateTax || 0;
+    const stateTaxAmount = getPercentageValue(totalTaxable, stateTaxRate);
+    const countyTaxAmount = decimal.decimalSubtract(totalTax, stateTaxAmount);
+
     // Journal Entry for state tax.
     await journalEntryRepository.create(
       {
-        amount: getPercentageValue(invoiceAmountObj.taxable, customerTax?.stateTax || 0),
+        amount: stateTaxAmount,
         ledgerId: ledgerAccountForStateTax.id,
         type: JOURNAL_ENTRY_TYPE.CR,
 
@@ -623,13 +819,10 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
       transaction
     );
 
-    // Calculate county tax.
-    const countyTax = customerTax ? customerTax.value - customerTax?.stateTax : 0;
-
     // Journal Entry for county tax.
     await journalEntryRepository.create(
       {
-        amount: getPercentageValue(invoiceAmountObj.taxable, countyTax),
+        amount: countyTaxAmount,
         ledgerId: ledgerAccountForCountyTax.id,
         type: JOURNAL_ENTRY_TYPE.CR,
 
@@ -670,10 +863,15 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
         transaction
       );
 
-      // Update stage to INVOICED in Sales Order Product.
+      // Update stage to INVOICED in Sales Order Product and freeze soDiscountPercentage.
       await salesOrderProductRepository.updateSalesOrderProduct(
         salesOrderProduct.id,
-        { stage: SALE_ORDER_PRODUCT_STAGES.INVOICED, picked: true },
+        {
+          salesOrderInvoiceId: invoice.id,
+          stage: SALE_ORDER_PRODUCT_STAGES.INVOICED,
+          picked: true,
+          soDiscountPercentage: Number(salesOrderProduct.soDiscountPercentage ?? packagingList.salesOrder?.discountPercentage) || 0,
+        },
         transaction
       );
 
@@ -791,6 +989,39 @@ export async function autoSettleAdvancedDeposits(
   let remainingInvoiceBalance = new Decimal(invoiceFinalAmount);
   const settlementResults: Array<{ depositId: number; depositCode: string; settledAmount: number }> = [];
 
+  if (deposits.length === 0) {
+    return settlementResults;
+  }
+
+  const soInvoice: any = await models.SalesOrderInvoice.findByPk(invoiceId, { transaction });
+  const customerLedgerAccount: any = soInvoice
+    ? await ledgerAccountRepository.getLedgerAccountByFilter(
+      {
+        referenceId: soInvoice.customerId,
+        referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER,
+      },
+      transaction
+    )
+    : null;
+
+  let ledgerAccountForCustomerAdvances: any = null;
+  if (soInvoice?.clientId && soInvoice?.customerId) {
+    const customerRecord: any = await scoped(models.Customer).findByPk(soInvoice.customerId, {
+      attributes: ["id", "name"],
+      transaction,
+    });
+
+    ledgerAccountForCustomerAdvances =
+      await ledgerAccountService.getOrCreateCustomerAdvanceLedgerAccount(
+        {
+          id: soInvoice.customerId,
+          name: customerRecord?.name || customerLedgerAccount?.name || `Customer #${soInvoice.customerId}`,
+        },
+        soInvoice.clientId,
+        transaction
+      );
+  }
+
   for (const deposit of deposits) {
     if (remainingInvoiceBalance.lte(0)) break;
 
@@ -814,6 +1045,36 @@ export async function autoSettleAdvancedDeposits(
       },
       { transaction }
     );
+
+    if (customerLedgerAccount && ledgerAccountForCustomerAdvances) {
+      await journalEntryRepository.create(
+        {
+          amount: settleAmount.toNumber(),
+          ledgerId: ledgerAccountForCustomerAdvances.id,
+          type: JOURNAL_ENTRY_TYPE.DR,
+          referenceId: deposit.id,
+          referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.ADVANCE_DEPOSIT,
+          locationId: deposit.locationId || soInvoice.locationId,
+          partyLedgerAccountId: customerLedgerAccount.id,
+          processType: JOURNAL_ENTRY_PROCESS_TYPE.ADVANCE_DEPOSIT,
+        },
+        transaction
+      );
+
+      await journalEntryRepository.create(
+        {
+          amount: settleAmount.toNumber(),
+          ledgerId: customerLedgerAccount.id,
+          type: JOURNAL_ENTRY_TYPE.CR,
+          referenceId: deposit.id,
+          referenceType: JOURNAL_ENTRY_REFERENCE_TYPES.ADVANCE_DEPOSIT,
+          locationId: deposit.locationId || soInvoice.locationId,
+          partyLedgerAccountId: ledgerAccountForCustomerAdvances.id,
+          processType: JOURNAL_ENTRY_PROCESS_TYPE.ADVANCE_DEPOSIT,
+        },
+        transaction
+      );
+    }
 
     settlementResults.push({
       depositId: deposit.id,

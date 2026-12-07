@@ -222,16 +222,19 @@ export const getPayments = async (filters: any, page: number, limit: number) => 
 
       const processedPaymentBills = plainPayment.paymentBills.map((bill: any) => {
         let reference = null;
-        if (bill.referenceType === "sipl") {
+        if (bill.referenceType === PAYMENT_BILL_REFERENCE_TYPES.SIPL) {
           reference = bill.sipl;
-        } else if (bill.referenceType === "bill") {
+        } else if (bill.referenceType === PAYMENT_BILL_REFERENCE_TYPES.BILL) {
           reference = bill.bill;
-        } else if (bill.referenceType === "soInvoice") {
+        } else if (bill.referenceType === PAYMENT_BILL_REFERENCE_TYPES.SO_INVOICE) {
           reference = bill.soInvoice;
+        } else if (bill.referenceType === PAYMENT_BILL_REFERENCE_TYPES.ADVANCED_DEPOSIT) {
+          reference = bill.advancedDeposit;
         }
         delete bill.sipl;
         delete bill.bill;
         delete bill.soInvoice;
+        delete bill.advancedDeposit;
         return { ...bill, reference };
       });
       return { ...plainPayment, paymentBills: processedPaymentBills, payee };
@@ -268,6 +271,7 @@ export const getPayment = async (id: number) => {
     delete bill.sipl;
     delete bill.bill;
     delete bill.soInvoice;
+    delete bill.advancedDeposit;
     return { ...bill, reference };
   });
 

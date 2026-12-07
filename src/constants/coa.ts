@@ -289,6 +289,14 @@ export const COA_HEADERS = [
     parent_id: 7,
     code: 730000,
   },
+  {
+    id: 30,
+    number: "2.5",
+    name: "Customer Advances / Contract Liabilities",
+    key: "customer_advances_contract_liabilities",
+    parent_id: 2,
+    code: 250000,
+  },
 ] as const;
 
 export const COA_SUB_HEADERS = [
@@ -1273,6 +1281,15 @@ export const COA_SUB_HEADERS = [
     code: 158000,
     type: "Dr"
   },
+  {
+    id: 110,
+    number: "2.5.1",
+    name: "Customer Advances",
+    key: "customer_advances",
+    parent_id: 30,
+    code: 251000,
+    type: "Cr"
+  },
 ] as const;
 
 export const LEDGER_ACCOUNT_TYPES = {
@@ -1292,6 +1309,19 @@ export const DEFAULT_LEDGER_ACCOUNT_KEYS = {
   COUNTY_TAX: "county_tax",
   DEFAULT_SERVICE_ACCOUNT: "default_service_account",
   INVENTORY_VARIANCE: "inventory_variance",
+  SALES_DISCOUNTS: "sales_discounts",
+  SALES_RETURNS_AND_ALLOWANCES: "sales_returns_and_allowances",
+  CUSTOMER_ADVANCES: "customer_advances",
+  CUSTOMER_REFUND_PAYABLE: "customer_refund_payable",
+  DELIVERY_CHARGES_REVENUE: "delivery_charges_revenue",
+  BAD_DEBT_EXPENSE: "bad_debt_expense",
+  GOODS_RECEIVED_NOT_INVOICED: "goods_received_not_invoiced",
+  ACCOUNTS_PAYABLE_WRITE_OFF_INCOME: "accounts_payable_write_off_income",
+  INVENTORY_ADJUSTMENT_GAIN: "inventory_adjustment_gain",
+  INVENTORY_ADJUSTMENT_LOSS: "inventory_adjustment_loss",
+  LANDED_COST_CLEARING: "landed_cost_clearing",
+  OUTWARD_FREIGHT_EXPENSE: "outward_freight_expense",
+  PAYMENT_CLEARING: "payment_clearing",
 } as const;
 
 export const FREIGHT_BILL_ACCOUNT_KEYS = {

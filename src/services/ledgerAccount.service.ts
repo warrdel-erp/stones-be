@@ -1,4 +1,6 @@
-import { COA_HEADERS, COA_SUB_HEADERS, COA_TYPES, DEFAULT_LEDGER_ACCOUNT_KEYS } from "../constants/coa";
+import { Op, Transaction } from "sequelize";
+import { COA_HEADERS, COA_SUB_HEADERS, COA_TYPES, DEFAULT_LEDGER_ACCOUNT_KEYS, LEDGER_ACCOUNT_TYPES } from "../constants/coa";
+import { LEDGER_ACCOUNT_REFERENCE_TYPES } from "../constants/tableTypes";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
 import * as journalEntriesRepository from "../repositories/journalEntry.repository";
 
@@ -122,6 +124,301 @@ export const getDefaultLedgerAccountsForProduct = async (clientId: number) => {
     cogsAccount,
     goodsSoldAccount
   };
+};
+
+export const getSalesDiscountsLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+return await ledgerAccountRepository.getLedgerAccountByFilter(
+  {
+    clientId,
+    [Op.or]: [
+      { key: DEFAULT_LEDGER_ACCOUNT_KEYS.SALES_DISCOUNTS },
+      { name: "Sales Discounts" },
+    ],
+  },
+  transaction
+);
+};
+
+export const createSalesDiscountsLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "variable_consideration")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Sales Discounts",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.SALES_DISCOUNTS,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.DEBIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getSalesReturnsAndAllowancesLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      [Op.or]: [
+        { key: DEFAULT_LEDGER_ACCOUNT_KEYS.SALES_RETURNS_AND_ALLOWANCES },
+        { name: "Sales Returns & Allowances" },
+      ],
+    },
+    transaction
+  );
+};
+
+export const createSalesReturnsAndAllowancesLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "variable_consideration")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Sales Returns & Allowances",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.SALES_RETURNS_AND_ALLOWANCES,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.DEBIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getCustomerAdvancesLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      parentId: null,
+      [Op.or]: [
+        { key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES },
+        { name: "Customer Advances" },
+      ],
+    },
+    transaction
+  );
+};
+
+export const createCustomerAdvancesLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "customer_advances")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Customer Advances",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_ADVANCES,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getOrCreateCustomerAdvancesLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  let parentLedger: any = await getCustomerAdvancesLedgerAccount(clientId, transaction);
+  if (!parentLedger) {
+    parentLedger = await createCustomerAdvancesLedgerAccount(clientId, transaction);
+  }
+  return parentLedger;
+};
+
+export const getCustomerAdvanceLedgerAccount = async (
+  customerId: number,
+  clientId: number,
+  transaction?: Transaction
+) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      referenceId: customerId,
+      referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE,
+    },
+    transaction
+  );
+};
+
+export const getOrCreateCustomerAdvanceLedgerAccount = async (
+  customer: { id: number; name: string },
+  clientId: number,
+  transaction?: Transaction
+) => {
+  const existing = await getCustomerAdvanceLedgerAccount(customer.id, clientId, transaction);
+  if (existing) {
+    return existing;
+  }
+
+  const parentLedger: any = await getOrCreateCustomerAdvancesLedgerAccount(clientId, transaction);
+  const subHeaderId =
+    Number(parentLedger.subHeaderId) ||
+    COA_SUB_HEADERS.find((e) => e.key === "customer_advances")?.id!;
+
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: customer.name,
+      subHeaderId,
+      clientId,
+      type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      referenceType: LEDGER_ACCOUNT_REFERENCE_TYPES.CUSTOMER_ADVANCE,
+      referenceId: customer.id,
+      parentId: parentLedger.id,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getCustomerRefundPayableLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      [Op.or]: [
+        { key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_REFUND_PAYABLE },
+        { name: "Customer Refund Payable" },
+      ],
+    },
+    transaction
+  );
+};
+
+export const createCustomerRefundPayableLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "deferred_income_refund_liabilities")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Customer Refund Payable",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.CUSTOMER_REFUND_PAYABLE,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getOrCreateCustomerRefundPayableLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  let account = await getCustomerRefundPayableLedgerAccount(clientId, transaction);
+  if (!account) {
+    account = await createCustomerRefundPayableLedgerAccount(clientId, transaction);
+  }
+  return account;
+};
+
+export const getBadDebtExpenseLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      [Op.or]: [
+        { key: DEFAULT_LEDGER_ACCOUNT_KEYS.BAD_DEBT_EXPENSE },
+        { name: "Bad Debt Expense" },
+      ],
+    },
+    transaction
+  );
+};
+
+export const createBadDebtExpenseLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "uncollectible_accounts_expense_reversal")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Bad Debt Expense",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.BAD_DEBT_EXPENSE,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.DEBIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getAccountsPayableWriteOffIncomeLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      [Op.or]: [
+        { key: DEFAULT_LEDGER_ACCOUNT_KEYS.ACCOUNTS_PAYABLE_WRITE_OFF_INCOME },
+        { name: "Accounts Payable Write-off Income" },
+      ],
+    },
+    transaction
+  );
+};
+
+export const createAccountsPayableWriteOffIncomeLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "other_revenue")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Accounts Payable Write-off Income",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.ACCOUNTS_PAYABLE_WRITE_OFF_INCOME,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getInventoryAdjustmentGainLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      [Op.or]: [
+        { key: DEFAULT_LEDGER_ACCOUNT_KEYS.INVENTORY_ADJUSTMENT_GAIN },
+        { name: "Inventory Adjustment Gain" },
+      ],
+    },
+    transaction
+  );
+};
+
+export const createInventoryAdjustmentGainLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "inventory_gain_and_loss")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Inventory Adjustment Gain",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.INVENTORY_ADJUSTMENT_GAIN,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.CREDIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
+};
+
+export const getInventoryAdjustmentLossLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  return await ledgerAccountRepository.getLedgerAccountByFilter(
+    {
+      clientId,
+      [Op.or]: [
+        { key: DEFAULT_LEDGER_ACCOUNT_KEYS.INVENTORY_ADJUSTMENT_LOSS },
+        { name: "Inventory Adjustment Loss" },
+      ],
+    },
+    transaction
+  );
+};
+
+export const createInventoryAdjustmentLossLedgerAccount = async (clientId: number, transaction?: Transaction) => {
+  const subHeaderId = COA_SUB_HEADERS.find((e) => e.key === "inventory_gain_and_loss")?.id!;
+  return await ledgerAccountRepository.createLedgerAccount(
+    {
+      name: "Inventory Adjustment Loss",
+      clientId,
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.INVENTORY_ADJUSTMENT_LOSS,
+      subHeaderId,
+      type: LEDGER_ACCOUNT_TYPES.DEBIT,
+      openingBalance: 0,
+      openingDate: new Date(),
+    },
+    transaction
+  );
 };
 
 // export const updateLedgerAccount = async (id: number, data: any) => {
