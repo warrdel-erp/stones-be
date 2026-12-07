@@ -12,29 +12,25 @@ import * as decimal from '../helper/decimal';
 import * as siplService from "./sipl.service";
 import * as productRepository from "../repositories/product.repository";
 import { AppError } from "../helper/appError";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Service to create a Purchase Order along with internal and printable notes.
  */
 export const registerPurchaseOrder = async (poData: any, notesData: any, transaction?: Transaction) => {
-  const shouldCommitTransaction = !transaction;
-
-  if (!transaction) {
-    transaction = await sequelize.transaction(); // Start a transaction
-  }
-
-  try {
+  const executeCreation = async (tx: Transaction) => {
     // Create purchase order
-    const newPO: any = await poRepository.createPurchaseOrder(poData, transaction);
+    const newPO: any = await poRepository.createPurchaseOrder(poData, tx);
 
     let freightDetail;
 
     // Create Freight Detail (if provided)
-    if (Object.keys(poData.freightDetail).length) {
+    if (Object.keys(poData.freightDetail || {}).length) {
       freightDetail = await poRepository.createFreightDetail(
         poData.freightDetail,
         { purchaseOrderId: newPO.id },
-        transaction
+        tx
       );
     }
 
@@ -42,7 +38,7 @@ export const registerPurchaseOrder = async (poData: any, notesData: any, transac
     // Create SIPL Products (if provided)
     if (poData.products?.length) {
       for (const product of poData.products) {
-        const prod = await productRepository.findProductById(product.productId, transaction);
+        const prod = await productRepository.findProductById(product.productId, tx);
         if (!prod) {
           throw new AppError(`Product with ID ${product.productId} not found`, 404);
         }
@@ -54,7 +50,7 @@ export const registerPurchaseOrder = async (poData: any, notesData: any, transac
       requestedPurchaseProduct = await poRepository.createRequestedPurchaseProducts(
         poData.products,
         newPO.id,
-        transaction
+        tx
       );
     }
 
@@ -68,7 +64,7 @@ export const registerPurchaseOrder = async (poData: any, notesData: any, transac
           referenceType: "purchase_order",
           referenceId: newPO?.id,
         },
-        transaction
+        tx
       );
     }
 
@@ -82,16 +78,20 @@ export const registerPurchaseOrder = async (poData: any, notesData: any, transac
           referenceType: "purchase_order",
           referenceId: newPO?.id, // Temporarily null, updated after PO creation
         },
-        transaction
+        tx
       );
     }
 
-    if (shouldCommitTransaction) await transaction.commit(); // Commit transaction
     return { ...newPO.get({ plain: true }), internalNote, printableNote, freightDetail, requestedPurchaseProduct };
-  } catch (error) {
-    if (shouldCommitTransaction) transaction.rollback();
-    throw error;
+  };
+
+  if (transaction) {
+    return await executeCreation(transaction);
   }
+
+  return await withAuditEvent(AUDIT_EVENTS.PURCHASE_ORDER_CREATE, async ({ transaction: tx }) => {
+    return await executeCreation(tx);
+  });
 };
 
 export const getAllPurchaseOrders = async (page: number = 1, limit: number = 10, clientId: number, filter?: { [k: string]: string }) => {
@@ -315,13 +315,15 @@ export const getPONumber = async (clientId: number) => {
 
 // update po status.
 export async function updatePurchaseOrderStatusService(purchaseOrderId: number, status: string) {
-  const [updatedCount, updatedPurchaseOrders] = await poRepository.updatePurchaseOrderStatus(purchaseOrderId, status);
+  return await withAuditEvent(AUDIT_EVENTS.PURCHASE_ORDER_STATUS_UPDATE, async ({ transaction }) => {
+    const [updatedCount, updatedPurchaseOrders] = await poRepository.updatePurchaseOrderStatus(purchaseOrderId, status, transaction);
 
-  if (updatedCount === 0) {
-    throw new Error("PurchaseOrder not found or already has the same status");
-  }
+    if (updatedCount === 0) {
+      throw new Error("PurchaseOrder not found or already has the same status");
+    }
 
-  return updatedPurchaseOrders[0];
+    return updatedPurchaseOrders[0];
+  });
 }
 
 // Get count of open purchase orders by client
@@ -338,9 +340,7 @@ export const getPoInTransit = async (clientId: number) => {
 
 // Cancel Purchase Order
 export const cancelPurchaseOrderService = async (purchaseOrderId: number, locationId: number, clientId: number) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PURCHASE_ORDER_CANCEL, async ({ transaction }) => {
     const purchaseOrder = await poRepository.getPurchaseOrderById(purchaseOrderId);
     if (!purchaseOrder) {
       throw new AppError("Purchase Order not found", 404);
@@ -368,53 +368,49 @@ export const cancelPurchaseOrderService = async (purchaseOrderId: number, locati
     // Update PO status to canceled
     await poRepository.updatePurchaseOrderStatus(purchaseOrderId, PO_STATUS.CANCELED, transaction);
 
-    await transaction.commit();
     return { success: true, message: "Purchase Order canceled successfully" };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Add product to an existing Purchase Order
 export const addRequestedProductToPOService = async (purchaseOrderId: number, productData: any) => {
-  const purchaseOrder = await poRepository.getPurchaseOrderById(purchaseOrderId);
-  if (!purchaseOrder) {
-    throw new AppError("Purchase Order not found", 404);
-  }
+  return await withAuditEvent(AUDIT_EVENTS.PURCHASE_ORDER_ADD_REQUESTED_PRODUCT, async ({ transaction }) => {
+    const purchaseOrder = await poRepository.getPurchaseOrderById(purchaseOrderId);
+    if (!purchaseOrder) {
+      throw new AppError("Purchase Order not found", 404);
+    }
 
-  if (purchaseOrder.status === PO_STATUS.CANCELED) {
-    throw new AppError("Cannot add products to a canceled Purchase Order", 400);
-  }
+    if (purchaseOrder.status === PO_STATUS.CANCELED) {
+      throw new AppError("Cannot add products to a canceled Purchase Order", 400);
+    }
 
-  const prod = await productRepository.findProductById(productData.productId);
-  if (!prod) {
-    throw new AppError("Product not found", 404);
-  }
-  if (prod.isSlabType && (productData.noOfSlabs === undefined || productData.noOfSlabs === null || productData.noOfSlabs <= 0)) {
-    throw new AppError(`Number of slabs is required for slab product "${prod.name}"`, 400);
-  }
+    const prod = await productRepository.findProductById(productData.productId, transaction);
+    if (!prod) {
+      throw new AppError("Product not found", 404);
+    }
+    if (prod.isSlabType && (productData.noOfSlabs === undefined || productData.noOfSlabs === null || productData.noOfSlabs <= 0)) {
+      throw new AppError(`Number of slabs is required for slab product "${prod.name}"`, 400);
+    }
 
-  // Create the requested product
-  const newProduct = await requestedPurchaseProductRepository.createProduct({
-    productId: productData.productId,
-    quantity: productData.quantity,
-    unitPrice: productData.unitPrice,
-    noOfSlabs: productData.noOfSlabs || null,
-    description: productData.description || "",
-    supplierNote: productData.supplierNote || null,
-    purchaseOrderId,
-    clientId: purchaseOrder.clientId,
-    locationId: purchaseOrder.locationId,
+    // Create the requested product
+    const newProduct = await requestedPurchaseProductRepository.createProduct({
+      productId: productData.productId,
+      quantity: productData.quantity,
+      unitPrice: productData.unitPrice,
+      noOfSlabs: productData.noOfSlabs || null,
+      description: productData.description || "",
+      supplierNote: productData.supplierNote || null,
+      purchaseOrderId,
+      clientId: purchaseOrder.clientId,
+      locationId: purchaseOrder.locationId,
+    }, transaction);
+
+    return newProduct;
   });
-
-  return newProduct;
 };
 
 export const updatePurchaseOrderService = async (purchaseOrderId: number, poData: any, notesData: any) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PURCHASE_ORDER_UPDATE, async ({ transaction }) => {
     const po: any = await poRepository.getPurchaseOrderById(purchaseOrderId);
     if (!po) {
       throw new AppError("Purchase Order not found", 404);
@@ -518,10 +514,6 @@ export const updatePurchaseOrderService = async (purchaseOrderId: number, poData
       await poRepository.createRequestedPurchaseProducts(poData.products, purchaseOrderId, transaction);
     }
 
-    await transaction.commit();
     return await poRepository.getPurchaseOrderById(purchaseOrderId);
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

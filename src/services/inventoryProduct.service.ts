@@ -9,6 +9,8 @@ import * as inventoryProductRepository from "../repositories/inventoryProduct.re
 import { scoped } from "../utils/scoped";
 import * as s3FileService from "./s3File.service";
 import { generateSignedGetUrl } from "./s3File.service";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const getInventoryProductsBySIPLCombinedNumber = async (req: AuthRequest, siplId: number, excludeSoldCanceled = false, productId?: number) => {
     // Get inventory products by matching the middle number in combinedNumber using repository
@@ -35,10 +37,10 @@ export const getInventoryProductsBySIPLCombinedNumber = async (req: AuthRequest,
 };
 
 export const updateInventoryProductsSellingPrice = async (ids: number[], sellingPrice: number) => {
-    // Update selling price of multiple inventory products using repository
-    const result = await inventoryProductRepository.updateInventoryProductsSellingPrice(ids, sellingPrice);
-
-    return result;
+    return await withAuditEvent(AUDIT_EVENTS.INVENTORY_PRODUCT_UPDATE_SELLING_PRICE, async ({ transaction }) => {
+        const result = await inventoryProductRepository.updateInventoryProductsSellingPrice(ids, sellingPrice, transaction);
+        return result;
+    });
 };
 
 export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldName: "lot" | "block", fieldValue: string, excludeSoldCanceled = false, productId?: number) => {
@@ -119,10 +121,9 @@ export const getInventoryProductsPaginated = (filter: Record<string, any>, locat
 export const assignbinInventoryProducts = async (inventoryProduct: Array<{ id: number;[key: string]: any }>) => {
     if (!inventoryProduct || inventoryProduct.length === 0) return 0;
 
-    const transaction = await sequelize.transaction(); // Explicitly start transaction
-    let affectedRows = 0;
+    return await withAuditEvent(AUDIT_EVENTS.INVENTORY_PRODUCT_ASSIGN_BIN, async ({ transaction }) => {
+        let affectedRows = 0;
 
-    try {
         for (const items of inventoryProduct) {
             const { id, binId, productType, ...updateFields } = items;
 
@@ -132,7 +133,6 @@ export const assignbinInventoryProducts = async (inventoryProduct: Array<{ id: n
 
             // If binId is provided, update the corresponding inventory product
             if (binId !== undefined) {
-
                 const intProduct: any = await models.InventoryProduct.findByPk(id, {
                     attributes: ['id'],
                     transaction
@@ -146,27 +146,25 @@ export const assignbinInventoryProducts = async (inventoryProduct: Array<{ id: n
                     { binId },
                     {
                         where: { id: intProduct.id },
-                        transaction
+                        transaction,
+                        individualHooks: true
                     }
                 );
-                affectedRows += updatedInventoryProduct
+                affectedRows += updatedInventoryProduct;
             }
-
         }
 
-        await transaction.commit(); // Commit transaction if everything succeeds
         return affectedRows;
-    } catch (error) {
-        await transaction.rollback(); // Rollback transaction on error
-        throw error; // Ensure the error is propagated
-    }
+    });
 };
 
 
 
 export const updateInventoryProductCartStatus = async (id: number, isInCart: boolean) => {
-    await inventoryProductRepository.updateInventoryProductCartStatus(id, isInCart);
-    return { message: `Inventory Product ID ${id} cart status updated to ${isInCart}` };
+    return await withAuditEvent(AUDIT_EVENTS.INVENTORY_PRODUCT_CART_UPDATE, async ({ transaction }) => {
+        await inventoryProductRepository.updateInventoryProductCartStatus(id, isInCart, transaction);
+        return { message: `Inventory Product ID ${id} cart status updated to ${isInCart}` };
+    });
 };
 
 
@@ -186,22 +184,23 @@ export const getInventoryProductByQrCode = async (qrCode: string) => {
 
 
 export const addInventoryProductImage = async (inventoryProductId: number, s3FileId: number) => {
-    // Verify inventory product exists
-    const inventoryProduct = await inventoryProductRepository.findInventoryProductById(inventoryProductId);
-    if (!inventoryProduct) {
-        throw new AppError("Inventory product not found", 404);
-    }
+    return await withAuditEvent(AUDIT_EVENTS.INVENTORY_PRODUCT_IMAGE_ADD, async ({ transaction }) => {
+        // Verify inventory product exists
+        const inventoryProduct = await inventoryProductRepository.findInventoryProductById(inventoryProductId, transaction);
+        if (!inventoryProduct) {
+            throw new AppError("Inventory product not found", 404);
+        }
 
-    const count = await inventoryProductRepository.getInventoryProductImageCount(inventoryProductId);
-    const isPrimary = count === 0;
+        const count = await inventoryProductRepository.getInventoryProductImageCount(inventoryProductId, transaction);
+        const isPrimary = count === 0;
 
-    const image = await inventoryProductRepository.createInventoryProductImage(inventoryProductId, s3FileId, isPrimary);
-    return image;
+        const image = await inventoryProductRepository.createInventoryProductImage(inventoryProductId, s3FileId, isPrimary, transaction);
+        return image;
+    });
 };
 
 export const deleteInventoryProductImage = async (imageId: number) => {
-    const transaction = await sequelize.transaction();
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.INVENTORY_PRODUCT_IMAGE_DELETE, async ({ transaction }) => {
         const imageLink = await inventoryProductRepository.findInventoryProductImageById(imageId, transaction);
 
         if (!imageLink) {
@@ -225,12 +224,8 @@ export const deleteInventoryProductImage = async (imageId: number) => {
             await s3FileService.deleteS3File(s3FileId, transaction);
         }
 
-        await transaction.commit();
         return { message: "Image deleted successfully" };
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 export const getInventoryProductImages = async (inventoryProductId: number) => {
@@ -250,20 +245,15 @@ export const getInventoryProductImages = async (inventoryProductId: number) => {
 };
 
 export const setPrimaryInventoryProductImage = async (inventoryProductId: number, imageId: number) => {
-    const transaction = await sequelize.transaction();
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.INVENTORY_PRODUCT_IMAGE_SET_PRIMARY, async ({ transaction }) => {
         const image = await inventoryProductRepository.findInventoryProductImageById(imageId, transaction);
         if (!image || (image as any).inventoryProductId !== inventoryProductId) {
             throw new AppError("Image not found for this inventory product", 404);
         }
         await inventoryProductRepository.clearInventoryProductPrimaryImages(inventoryProductId, transaction);
         await inventoryProductRepository.setInventoryProductImagePrimary(imageId, transaction);
-        await transaction.commit();
         return { message: "Primary image set successfully" };
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 export const checkTiedToPublishedQuotation = async (inventoryProductId: number, transaction?: any) => {

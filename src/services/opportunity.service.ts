@@ -7,6 +7,8 @@ import * as models from "../models";
 import { scoped } from "../utils/scoped";
 import { SALES_TAX } from "../constants";
 import moment from "moment";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 interface NextAction {
   type: 'follow_up' | 'procure' | 'allocate' | 'create_quote' | 'create_so' | 'completed' | 'create_requirement';
@@ -92,7 +94,7 @@ const computeNextAction = (opp: any): NextAction | null => {
 };
 
 export const create = async (payload: any) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_CREATE, async ({ transaction }) => {
     if (payload.customerId && payload.clientId) {
       const customer = await scoped(models.Customer).findOne({
         where: { id: payload.customerId, clientId: payload.clientId },
@@ -134,7 +136,7 @@ export const getOne = async (id: number, clientId: number) => {
 };
 
 export const update = async (id: number, clientId: number, payload: any) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_UPDATE, async ({ transaction }) => {
     if (payload.customerId) {
       const customer = await scoped(models.Customer).findOne({
         where: { id: payload.customerId, clientId },
@@ -156,7 +158,7 @@ export const update = async (id: number, clientId: number, payload: any) => {
 };
 
 export const remove = async (id: number, clientId: number) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_DELETE, async ({ transaction }) => {
     return await opportunityRepository.deleteOpportunity(id, clientId, transaction);
   });
 };
@@ -173,7 +175,7 @@ export const addRequirement = async (
   },
   locationId?: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_REQUIREMENT_ADD, async ({ transaction }) => {
     const opp = await opportunityRepository.getOpportunityById(opportunityId, clientId, transaction);
     if (!opp) throw new AppError("Opportunity not found", 404);
     if (opp.status === "SALES_ORDER") throw new AppError("Cannot add requirements as a Sales Order has already been generated.", 400);
@@ -268,7 +270,7 @@ export const updateRequirementAllocations = async (
   clientId: number,
   inventoryProductIds: number[]
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_REQUIREMENT_UPDATE, async ({ transaction }) => {
     const opp = await opportunityRepository.getOpportunityById(opportunityId, clientId, transaction);
     if (!opp) throw new AppError("Opportunity not found", 404);
     if (opp.status === "SALES_ORDER") throw new AppError("Cannot update requirement allocations as a Sales Order has already been generated.", 400);
@@ -371,7 +373,7 @@ export const updateRequirementAllocations = async (
 };
 
 export const removeRequirement = async (requirementId: number, clientId: number) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_REQUIREMENT_DELETE, async ({ transaction }) => {
     const requirement = await scoped(models.OpportunityRequirementProduct).findOne({
       where: { id: requirementId, clientId },
       transaction,

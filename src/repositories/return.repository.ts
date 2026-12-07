@@ -4,11 +4,11 @@ import { RETURN_STATUS } from "../models/return.model";
 import { scoped } from "../utils/scoped";
 
 export const createReturn = async (data: any, transaction: Transaction) => {
-    return await scoped(Return).create(data, { transaction });
+    return await scoped(Return).create(data, { transaction, hooks: true });
 };
 
 export const createReturnProducts = async (data: any[], transaction: Transaction) => {
-    return await scoped(ReturnProduct).bulkCreate(data, { transaction });
+    return await scoped(ReturnProduct).bulkCreate(data, { transaction, individualHooks: true });
 };
 
 export const getInvoiceWithProducts = async (invoiceId: number, transaction: Transaction) => {
@@ -43,7 +43,8 @@ export const getInvoiceWithProducts = async (invoiceId: number, transaction: Tra
 export const updateReturn = async (id: number, data: any, transaction: Transaction) => {
     return await scoped(Return).update(data, {
         where: { id },
-        transaction
+        transaction,
+        individualHooks: true
     });
 };
 
@@ -208,5 +209,5 @@ export const getAllReturnsPaginated = async (page: number, limit: number, client
 };
 
 export const deleteReturnProductsByReturnId = async (returnId: number, transaction: Transaction) => {
-    return await scoped(ReturnProduct).destroy({ where: { returnId }, transaction });
+    return await scoped(ReturnProduct).destroy({ where: { returnId }, transaction, individualHooks: true });
 }; 

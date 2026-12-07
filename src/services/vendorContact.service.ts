@@ -1,86 +1,76 @@
 import * as vendorContactRepository from "../repositories/vendorContact.repository";
 import * as vendorRepository from "../repositories/vendor.repository";
 import { AppError } from "../helper/appError";
-import { sequelize } from "../config/database";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Create a new vendor contact
  */
 export const createVendorContact = async (data: any, clientId: number) => {
+  return await withAuditEvent(AUDIT_EVENTS.VENDOR_CONTACT_CREATE, async ({ transaction }) => {
     // Validate vendor exists and belongs to client
     const vendor: any = await vendorRepository.findVendorById(data.vendorId);
     if (!vendor) {
-        throw new AppError("Vendor not found", 404);
+      throw new AppError("Vendor not found", 404);
     }
 
     if (vendor.clientId !== clientId) {
-        throw new AppError("Vendor does not belong to your client", 403);
+      throw new AppError("Vendor does not belong to your client", 403);
     }
 
-    const transaction = await sequelize.transaction();
-    try {
-        // If this is set as primary, reset others
-        if (data.isPrimary) {
-            await vendorContactRepository.resetPrimaryContacts(data.vendorId, transaction);
-        }
-
-        const contact = await vendorContactRepository.createVendorContact({ ...data, clientId }, transaction);
-        await transaction.commit();
-        return contact;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
+    // If this is set as primary, reset others
+    if (data.isPrimary) {
+      await vendorContactRepository.resetPrimaryContacts(data.vendorId, transaction);
     }
+
+    const contact = await vendorContactRepository.createVendorContact({ ...data, clientId }, transaction);
+    return contact;
+  });
 };
 
 /**
  * Update vendor contact
  */
 export const updateVendorContact = async (id: number, data: any, clientId: number) => {
-    const contact: any = await vendorContactRepository.findVendorContactById(id);
+  return await withAuditEvent(AUDIT_EVENTS.VENDOR_CONTACT_UPDATE, async ({ transaction }) => {
+    const contact: any = await vendorContactRepository.findVendorContactById(id, transaction);
     if (!contact) {
-        throw new AppError("Contact not found", 404);
+      throw new AppError("Contact not found", 404);
     }
 
     if (contact.clientId !== clientId) {
-        throw new AppError("Contact does not belong to your client", 403);
+      throw new AppError("Contact does not belong to your client", 403);
     }
 
-    const transaction = await sequelize.transaction();
-    try {
-        // If setting this as primary, reset others
-        if (data.isPrimary) {
-            await vendorContactRepository.resetPrimaryContacts(contact.vendorId, transaction);
-        }
-
-        await vendorContactRepository.updateVendorContact(id, data, transaction);
-        await transaction.commit();
-
-        return await vendorContactRepository.findVendorContactById(id);
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
+    // If setting this as primary, reset others
+    if (data.isPrimary) {
+      await vendorContactRepository.resetPrimaryContacts(contact.vendorId, transaction);
     }
+
+    await vendorContactRepository.updateVendorContact(id, data, transaction);
+
+    return await vendorContactRepository.findVendorContactById(id, transaction);
+  });
 };
 
 /**
  * Delete vendor contact
  */
 export const deleteVendorContact = async (id: number, clientId: number) => {
-    const contact: any = await vendorContactRepository.findVendorContactById(id);
+  return await withAuditEvent(AUDIT_EVENTS.VENDOR_CONTACT_DELETE, async ({ transaction }) => {
+    const contact: any = await vendorContactRepository.findVendorContactById(id, transaction);
     if (!contact) {
-        throw new AppError("Contact not found", 404);
+      throw new AppError("Contact not found", 404);
     }
 
     if (contact.clientId !== clientId) {
-        throw new AppError("Contact does not belong to your client", 403);
+      throw new AppError("Contact does not belong to your client", 403);
     }
 
-    // Don't allow deleting the primary contact if it's the only one?
-    // User didn't specify, but often primary is required.
-
-    await vendorContactRepository.deleteVendorContact(id);
+    await vendorContactRepository.deleteVendorContact(id, transaction);
     return { message: "Contact deleted successfully" };
+  });
 };
 
 /**

@@ -35,7 +35,7 @@ export const createRequirementLine = async (
     minLength: payload.minLength,
     minWidth: payload.minWidth,
     locationId: payload.locationId,
-  }, { transaction });
+  }, { transaction, hooks: true });
 };
 
 export const getRequirementLineById = async (
@@ -59,6 +59,7 @@ export const updateRequirementLine = async (
   return await scoped(models.SalesOrderRequirementLine).update(data, {
     where: { id, clientId },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -137,5 +138,6 @@ export const deleteRequirementLine = async (id: number, clientId: number, transa
   return await scoped(models.SalesOrderRequirementLine).destroy({
     where: { id, clientId },
     transaction,
+    individualHooks: true,
   });
 };

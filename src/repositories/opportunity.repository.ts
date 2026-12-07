@@ -146,6 +146,7 @@ export const updateOpportunity = async (id: number, clientId: number, data: any,
   await scoped(models.Opportunity).update(data, {
     where: { id, clientId },
     transaction,
+    individualHooks: true,
   });
   return await getOpportunityById(id, clientId, transaction);
 };
@@ -154,6 +155,7 @@ export const deleteOpportunity = async (id: number, clientId: number, transactio
   return await scoped(models.Opportunity).destroy({
     where: { id, clientId },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -207,12 +209,13 @@ export const updateRequirementProduct = async (
   return await scoped(models.OpportunityRequirementProduct).update(data, {
     where: { id, clientId },
     transaction,
+    individualHooks: true,
   });
 };
 
 export const createAllocations = async (allocations: any[], transaction?: Transaction) => {
   if (allocations.length === 0) return [];
-  return await scoped(models.OpportunityInventoryProduct).bulkCreate(allocations, { transaction });
+  return await scoped(models.OpportunityInventoryProduct).bulkCreate(allocations, { transaction, individualHooks: true });
 };
 
 export const deleteAllocationsByRequirementId = async (
@@ -223,6 +226,7 @@ export const deleteAllocationsByRequirementId = async (
   return await scoped(models.OpportunityInventoryProduct).destroy({
     where: { requirementProductId, clientId },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -316,5 +320,6 @@ export const deleteRequirementLine = async (requirementId: number, clientId: num
   return await scoped(models.OpportunityRequirementProduct).destroy({
     where: { id: requirementId, clientId },
     transaction,
+    individualHooks: true,
   });
 };

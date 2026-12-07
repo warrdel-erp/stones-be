@@ -1,7 +1,11 @@
 import * as serviceCategoryRepository from "../repositories/serviceCategory.repository";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const create = async (data: any) => {
-    return await serviceCategoryRepository.createServiceCategory(data);
+    return await withAuditEvent(AUDIT_EVENTS.SERVICE_CATEGORY_CREATE, async ({ transaction }) => {
+        return await serviceCategoryRepository.createServiceCategory(data, transaction);
+    });
 };
 
 export const getAll = async (clientId: number) => {
@@ -13,9 +17,13 @@ export const getOne = async (id: number, clientId: number) => {
 };
 
 export const update = async (id: number, data: any) => {
-    return await serviceCategoryRepository.updateServiceCategory(id, data);
+    return await withAuditEvent(AUDIT_EVENTS.SERVICE_CATEGORY_UPDATE, async ({ transaction }) => {
+        return await serviceCategoryRepository.updateServiceCategory(id, data, transaction);
+    });
 };
 
 export const remove = async (id: number, clientId: number) => {
-    return await serviceCategoryRepository.deleteServiceCategory(id, clientId);
+    return await withAuditEvent(AUDIT_EVENTS.SERVICE_CATEGORY_DELETE, async ({ transaction }) => {
+        return await serviceCategoryRepository.deleteServiceCategory(id, clientId, transaction);
+    });
 }; 

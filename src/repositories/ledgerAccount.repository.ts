@@ -22,7 +22,7 @@ export const createLedgerAccountForBulkUpload = async (data: LedgerAccount, tran
 
 // Bulk create ledger accounts for bulk upload - uses models directly with explicit clientId in data (no scoped)
 export const bulkCreateLedgerAccountsForBulkUpload = async (data: LedgerAccount[], transaction?: Transaction) => {
-  return models.LedgerAccount.bulkCreate(data, { transaction, validate: true });
+  return models.LedgerAccount.bulkCreate(data, { transaction, validate: true, individualHooks: true });
 };
 
 export const getLedgerAccountByFilter = async (filter: WhereOptions, transaction?: Transaction) => {

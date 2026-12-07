@@ -7,6 +7,8 @@ import * as accountService from "./account.service";
 import { sequelize } from "../config/database";
 import * as clientRepository from "../repositories/client.repository";
 import * as locationRepository from "../repositories/location.repository";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 type UserRegistrationData = {
   username: string;
@@ -32,10 +34,7 @@ type CreateUserByAccountData = {
 
 // Register User
 export const registerUser = async (userData: UserRegistrationData) => {
-  // Start a transaction
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.USER_REGISTER, async ({ transaction }) => {
     // Validate client exists
     const client = await clientRepository.checkClientExists(userData.clientId);
     if (!client) {
@@ -86,15 +85,8 @@ export const registerUser = async (userData: UserRegistrationData) => {
       accountId: account.getDataValue('id')
     }, transaction);
 
-    // If everything is successful, commit the transaction
-    await transaction.commit();
-
     return user;
-  } catch (error) {
-    // If any error occurs, rollback the transaction
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Create User by Authenticated Account
@@ -102,9 +94,7 @@ export const createUserByAccount = async (
   userData: CreateUserByAccountData,
   createdByAccountId: number
 ) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.USER_CREATE, async ({ transaction }) => {
     // Validate client exists
     const client = await clientRepository.checkClientExists(userData.clientId);
     if (!client) {
@@ -167,13 +157,8 @@ export const createUserByAccount = async (
       transaction
     );
 
-    await transaction.commit();
     return user;
-
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 /**
@@ -184,20 +169,22 @@ export const assignLocationToUser = async (userId: number, locationId: number) =
     throw new Error("User ID and Location ID are required");
   }
 
-  // Get user's existing assigned locations
-  const existingLocations = await userRepository.getUserLocations(userId);
+  return await withAuditEvent(AUDIT_EVENTS.USER_LOCATION_ASSIGN, async ({ transaction }) => {
+    // Get user's existing assigned locations
+    const existingLocations = await userRepository.getUserLocations(userId);
 
-  const result = await userRepository.addUserLocation(userId, locationId);
-  if (!result) {
-    throw new Error("User or Location not found");
-  }
+    const result = await userRepository.addUserLocation(userId, locationId, transaction);
+    if (!result) {
+      throw new Error("User or Location not found");
+    }
 
-  // If this is the user's first assigned location, make it their default
-  if (!existingLocations || existingLocations.length === 0) {
-    await userRepository.updateUserDefaultLocation(userId, locationId);
-  }
+    // If this is the user's first assigned location, make it their default
+    if (!existingLocations || existingLocations.length === 0) {
+      await userRepository.updateUserDefaultLocation(userId, locationId, { transaction });
+    }
 
-  return result;
+    return result;
+  });
 };
 
 /**
@@ -208,12 +195,14 @@ export const removeLocationToUser = async (userId: number, locationId: number) =
     throw new Error("User ID and Location ID are required");
   }
 
-  const result = await userRepository.removeUserLocation(userId, locationId);
-  if (!result) {
-    throw new Error("User or Location not found");
-  }
+  return await withAuditEvent(AUDIT_EVENTS.USER_LOCATION_REMOVE, async ({ transaction }) => {
+    const result = await userRepository.removeUserLocation(userId, locationId, transaction);
+    if (!result) {
+      throw new Error("User or Location not found");
+    }
 
-  return result;
+    return result;
+  });
 };
 
 // Authenticate user
@@ -314,9 +303,11 @@ export const fetchAllUsers = async (page: number, limit: number, search?: string
 
 // Update User
 export const modifyUser = async (id: number, updateData: any) => {
-  const updatedUser = await userRepository.updateUser(id, updateData);
-  if (!updatedUser) throw new AppError("User not found or update failed", 400);
-  return updatedUser;
+  return await withAuditEvent(AUDIT_EVENTS.USER_UPDATE, async ({ transaction }) => {
+    const updatedUser = await userRepository.updateUser(id, updateData, transaction);
+    if (!updatedUser) throw new AppError("User not found or update failed", 400);
+    return updatedUser;
+  });
 };
 
 // Ger user locations
@@ -327,25 +318,30 @@ export const userLocations = async (id: number) => {
 };
 
 export const assignDefaultLocation = async (userId: number, locationId: number) => {
-  // Check if user exists
-  const user = await userRepository.findUserById(userId);
-  if (!user) {
-    throw new AppError("User not found", 400);
-  }
+  return await withAuditEvent(AUDIT_EVENTS.ACCOUNT_SET_DEFAULT_LOCATION, async ({ transaction }) => {
+    // Check if user exists
+    const user = await userRepository.findUserById(userId);
+    if (!user) {
+      throw new AppError("User not found", 400);
+    }
 
-  const userHaveLocation = await userRepository.doesUserHaveLocation(locationId, userId);
+    const userHaveLocation = await userRepository.doesUserHaveLocation(locationId, userId);
 
-  if (!userHaveLocation) {
-    throw new AppError("User does not have access to this location", 400);
-  }
+    if (!userHaveLocation) {
+      throw new AppError("User does not have access to this location", 400);
+    }
 
-  // Update default location
-  const [updated] = await userRepository.updateUserDefaultLocation(userId, locationId);
+    // Update default location
+    const [updated] = await userRepository.updateUserDefaultLocation(userId, locationId, {
+      transaction,
+      individualHooks: true,
+    });
 
-  if (!updated) {
-    throw new AppError("Failed to update default location", 400);
-  }
-  return updated;
+    if (!updated) {
+      throw new AppError("Failed to update default location", 400);
+    }
+    return updated;
+  });
 };
 
 // Fetch User by ID.

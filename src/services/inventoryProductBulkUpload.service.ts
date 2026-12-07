@@ -3,6 +3,8 @@ import { AppError } from "../helper/appError";
 import { sequelize } from "../config/database";
 import * as models from "../models";
 import { INVENTORY_ITEM_STATUS } from "../constants";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entry Point
@@ -15,7 +17,7 @@ import { INVENTORY_ITEM_STATUS } from "../constants";
  * (transformation/parsing) and its validation (DB lookups / error checks).
  */
 export const bulkUploadInventoryProducts = async (fileBuffer: Buffer, userId: number, clientId: number, accountId: number) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.INVENTORY_PRODUCT_BULK_UPLOAD, async ({ transaction }) => {
     // Stage 0: Fetch client's default location + warehouse
     const defaultLocation: any = await models.Location.findOne({
       where: { clientId },
@@ -584,7 +586,7 @@ const executeBulkInventory = async (rows: any[], transaction: any) => {
 
   const createdInventoryProducts: any[] = await models.InventoryProduct.bulkCreate(
     inventoryProductPayloads,
-    { transaction, returning: true }
+    { transaction, returning: true, individualHooks: true }
   );
 
   // Map each original row to its newly created InventoryProduct
@@ -602,7 +604,7 @@ const executeBulkInventory = async (rows: any[], transaction: any) => {
       receivedDate: row.receivedDate,
       clientId: row.clientId,
     })),
-    { transaction }
+    { transaction, individualHooks: true }
   );
 
   // ── Wave 3: Slabs + GenericProducts in parallel ───────────────────────────
@@ -628,7 +630,7 @@ const executeBulkInventory = async (rows: any[], transaction: any) => {
           status: row.inventoryProductStatus,
           locationId: row.locationId,
         })),
-        { transaction }
+        { transaction, individualHooks: true }
       )
       : Promise.resolve(),
 
@@ -644,7 +646,7 @@ const executeBulkInventory = async (rows: any[], transaction: any) => {
           createdById: row.createdById,
           updatedById: row.updatedById,
         })),
-        { transaction }
+        { transaction, individualHooks: true }
       )
       : Promise.resolve(),
   ]);

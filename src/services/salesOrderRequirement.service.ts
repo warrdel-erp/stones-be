@@ -12,6 +12,8 @@ import { scoped } from "../utils/scoped";
 import { SALES_TAX, INVENTORY_ITEM_STATUS } from "../constants";
 import { SALE_ORDER_PRODUCT_STAGES, SALES_ORDER_STATUS } from "../constants/tableTypes";
 import { isSalesOrderClosed } from "../utils/salesOrder.util";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const addRequirementLine = async (
   salesOrderId: number,
@@ -29,7 +31,7 @@ export const addRequirementLine = async (
   },
   locationId?: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_REQUIREMENT_ADD, async ({ transaction }) => {
     const so: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction);
     if (!so) throw new AppError("Sales Order not found", 404);
     if (so.clientId !== clientId) throw new AppError("Unauthorized access to Sales Order", 403);
@@ -176,7 +178,7 @@ export const updateRequirementAllocations = async (
   clientId: number,
   inventoryProductIds: number[]
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_REQUIREMENT_UPDATE_ALLOCATIONS, async ({ transaction }) => {
     const so: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction);
     if (!so) throw new AppError("Sales Order not found", 404);
     if (so.clientId !== clientId) throw new AppError("Unauthorized access to Sales Order", 403);
@@ -328,7 +330,7 @@ export const updateRequirementAllocations = async (
 };
 
 export const removeRequirementLine = async (salesOrderId: number, requirementId: number, clientId: number) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_REQUIREMENT_DELETE, async ({ transaction }) => {
     const so: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction);
     if (!so) throw new AppError("Sales Order not found", 404);
     if (so.clientId !== clientId) throw new AppError("Unauthorized access to Sales Order", 403);
@@ -392,7 +394,7 @@ export const updateRequirementLineDiscount = async (
   clientId: number,
   lineDiscountPercentage: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_REQUIREMENT_DISCOUNT_UPDATE, async ({ transaction }) => {
     const so: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction);
     if (!so) throw new AppError("Sales Order not found", 404);
     if (so.clientId !== clientId) throw new AppError("Unauthorized access to Sales Order", 403);

@@ -29,22 +29,22 @@ export const findByFilters = async (filter: WhereOptions) => {
 };
 
 // Get updated product
-export const updateProduct = async (id: number, data: any) => {
-  return await scoped(models.RequestedPurchaseProduct).update(data, { where: { id }, individualHooks: true });
+export const updateProduct = async (id: number, data: any, transaction?: Transaction) => {
+  return await scoped(models.RequestedPurchaseProduct).update(data, { where: { id }, transaction, individualHooks: true });
 };
 
 // Create new product
-export const createProduct = async (data: any) => {
-  return await scoped(models.RequestedPurchaseProduct).create(data);
+export const createProduct = async (data: any, transaction?: Transaction) => {
+  return await scoped(models.RequestedPurchaseProduct).create(data, { transaction, hooks: true });
 };
 
 // Delete product by id
-export const deleteProductById = async (id: number) => {
-  return await scoped(models.RequestedPurchaseProduct).destroy({ where: { id } });
+export const deleteProductById = async (id: number, transaction?: Transaction) => {
+  return await scoped(models.RequestedPurchaseProduct).destroy({ where: { id }, transaction, individualHooks: true });
 };
 
 export const deleteRequestedProductsByPurchaseOrderId = async (purchaseOrderId: number, transaction?: Transaction) => {
-  return await scoped(models.RequestedPurchaseProduct).destroy({ where: { purchaseOrderId }, transaction });
+  return await scoped(models.RequestedPurchaseProduct).destroy({ where: { purchaseOrderId }, transaction, individualHooks: true });
 };
 
 export const getTotalQuantityByPurchaseOrder = async (purchaseOrderId: number) => {

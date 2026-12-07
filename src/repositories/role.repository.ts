@@ -54,7 +54,7 @@ export const createRole = async (
   },
   transaction?: Transaction
 ) => {
-  return await models.Role.create(data, { transaction });
+  return await models.Role.create(data, { transaction, hooks: true });
 };
 
 export const updateRole = async (
@@ -65,6 +65,7 @@ export const updateRole = async (
   await models.Role.update(data, {
     where: { id },
     transaction,
+    individualHooks: true,
   });
   return await getRoleById(id);
 };
@@ -73,6 +74,7 @@ export const deleteRole = async (id: number, transaction?: Transaction) => {
   return await models.Role.destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -84,6 +86,7 @@ export const setRolePermissions = async (
   await models.RolePermission.destroy({
     where: { roleId },
     transaction,
+    individualHooks: true,
   });
 
   if (permissions && permissions.length > 0) {
@@ -91,7 +94,7 @@ export const setRolePermissions = async (
       roleId,
       permission,
     }));
-    await models.RolePermission.bulkCreate(rows, { transaction });
+    await models.RolePermission.bulkCreate(rows, { transaction, individualHooks: true });
   }
 };
 

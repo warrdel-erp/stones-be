@@ -17,6 +17,8 @@ import Decimal from "decimal.js";
 import { scoped } from "../utils/scoped";
 import { Op } from "sequelize";
 import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 interface CreateAdvancedDepositDTO {
     amount: number;
     salesOrderId: number;
@@ -77,9 +79,7 @@ export const getMaxDepositAmountForSO = async (salesOrderId: number): Promise<nu
  * Creates a new advanced deposit with associated payment and payment bill records
  */
 export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, locationId: number) => {
-    const transaction = await sequelize.transaction();
-
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.ADVANCED_DEPOSIT_CREATE, async ({ transaction }) => {
         // Validate sales order exists and get client info
         const salesOrder: any = await SalesOrder.findByPk(data.salesOrderId, {
             transaction,
@@ -202,13 +202,8 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
             transaction
         );
 
-        await transaction.commit();
-
         return { advancedDeposit, customerJournalEntry, accountJournalEntry };
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 /**
@@ -266,9 +261,7 @@ export const settleAdvancedDeposit = async (
     advancedDepositId: number,
     settlements: Array<{ invoiceId: number; amount: number }>
 ) => {
-    const transaction = await sequelize.transaction();
-
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.ADVANCED_DEPOSIT_SETTLE, async ({ transaction }) => {
         // Get the advanced deposit
         const advancedDeposit: any = await AdvancedDeposit.findByPk(advancedDepositId, { transaction });
 
@@ -410,10 +403,6 @@ export const settleAdvancedDeposit = async (
             createdSettlements.push(createdSettlement);
         }
 
-        await transaction.commit();
         return createdSettlements;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };

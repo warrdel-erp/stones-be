@@ -9,6 +9,8 @@ import { checkInventoryProductAvailability, checkInventoryProductsAvailabilityBy
 import * as salesOrderService from "./salesOrder.service";
 import * as customerAddressRepository from "../repositories/customerAddress.repository";
 import { CUSTOMER_ADDRESS_TYPES, DELIVERY_TYPES, HOLD_STAGES } from "../constants/tableTypes";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 
 export const getQuotations = async (opportunityId: number, clientId: number) => {
@@ -37,7 +39,7 @@ export const createQuotation = async (
     validityDays?: number;
   }
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.QUOTATION_CREATE, async ({ transaction }) => {
     const opportunity = await scoped(models.Opportunity).findOne({ where: { id: opportunityId, clientId }, transaction });
     if (!opportunity) throw new AppError("Opportunity not found", 404);
     if (opportunity.status === "SALES_ORDER" || opportunity.status === "CLOSED") {
@@ -170,7 +172,7 @@ export const publishQuotation = async (
   removeProductsFromHold?: number[],
   rates?: Record<string, number>
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.QUOTATION_PUBLISH, async ({ transaction }) => {
     const quote = await quotationRepository.getQuotationById(quotationId, clientId);
     if (!quote) throw new AppError("Quotation not found", 404);
     if (quote.opportunityId !== Number(opportunityId)) {
@@ -305,7 +307,7 @@ export const updateQuotationRates = async (
   clientId: number,
   rates: Record<string, number>
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.QUOTATION_RATES_UPDATE, async ({ transaction }) => {
     const quote = await quotationRepository.getQuotationById(quotationId, clientId);
     if (!quote || quote.opportunityId !== opportunityId) throw new AppError("Quotation not found or invalid", 404);
     if (quote.status !== "DRAFT") throw new AppError("Cannot edit a published quotation", 400);
@@ -331,7 +333,7 @@ export const updateQuotationRates = async (
 
         await scoped(models.OpportunityQuotationInventoryProduct).update(
           { sellingRate: newRate, amount: newAmount },
-          { where: { id: item.id, clientId, quotationId }, transaction }
+          { where: { id: item.id, clientId, quotationId }, transaction, individualHooks: true }
         );
       }
     }
@@ -347,7 +349,7 @@ export const addQuotationProducts = async (
   clientId: number,
   inventoryProductIds: number[]
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.QUOTATION_PRODUCTS_ADD, async ({ transaction }) => {
     const quote = await quotationRepository.getQuotationById(quotationId, clientId);
     if (!quote || quote.opportunityId !== opportunityId) throw new AppError("Quotation not found or invalid", 404);
     if (quote.status !== "DRAFT") throw new AppError("Cannot edit a published quotation", 400);
@@ -411,7 +413,7 @@ export const removeQuotationProduct = async (
   clientId: number,
   invProductId: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.QUOTATION_PRODUCT_REMOVE, async ({ transaction }) => {
     const quote = await quotationRepository.getQuotationById(quotationId, clientId);
     if (!quote || quote.opportunityId !== opportunityId) throw new AppError("Quotation not found or invalid", 404);
     if (quote.status !== "DRAFT") throw new AppError("Cannot edit a published quotation", 400);
@@ -423,7 +425,8 @@ export const removeQuotationProduct = async (
 
     await scoped(models.OpportunityQuotationInventoryProduct).destroy({
       where: { quotationId, clientId, inventoryProductId: invProductId },
-      transaction
+      transaction,
+      individualHooks: true
     });
 
     await recalculateQuotationTotals(quotationId, clientId, transaction);
@@ -438,7 +441,7 @@ export const createSalesOrderFromQuotation = async (
   accountId: number,
   passedShippingAddressId?: number
 ) => {
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.QUOTATION_CONVERT_TO_SALES_ORDER, async ({ transaction }) => {
     const quote: any = await quotationRepository.getQuotationById(quotationId, clientId);
     if (!quote) throw new AppError("Quotation not found", 404);
     if (quote.opportunityId !== opportunityId) throw new AppError("Quotation does not belong to this opportunity", 400);

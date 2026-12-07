@@ -1,6 +1,8 @@
 import { sequelize } from "../config/database";
 import { AppError } from "../helper/appError";
 import * as roleRepository from "../repositories/role.repository";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const listRoles = async (clientId?: number) => {
   const roles = await roleRepository.getAllRoles(clientId);
@@ -48,8 +50,7 @@ export const createRole = async (
     throw new AppError("A role with this name already exists", 400);
   }
 
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.ROLE_CREATE, async ({ transaction }) => {
     const role: any = await roleRepository.createRole(
       {
         name: data.name,
@@ -68,12 +69,8 @@ export const createRole = async (
       );
     }
 
-    await transaction.commit();
     return await getRole(role.id);
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const updateRole = async (
@@ -93,8 +90,7 @@ export const updateRole = async (
     throw new AppError("System roles cannot be modified", 403);
   }
 
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.ROLE_UPDATE, async ({ transaction }) => {
     await roleRepository.updateRole(
       id,
       {
@@ -112,12 +108,8 @@ export const updateRole = async (
       );
     }
 
-    await transaction.commit();
     return await getRole(id);
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const deleteRole = async (id: number) => {
@@ -138,14 +130,9 @@ export const deleteRole = async (id: number) => {
     );
   }
 
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.ROLE_DELETE, async ({ transaction }) => {
     await roleRepository.setRolePermissions(id, [], transaction);
     await roleRepository.deleteRole(id, transaction);
-    await transaction.commit();
     return true;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

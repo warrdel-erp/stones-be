@@ -2,7 +2,6 @@ import { Sequelize } from "sequelize-typescript";
 import { DB_CONFIG } from "./dbConfig";
 import dotenv from "dotenv";
 import { applyTenantHooks } from "./tenantHooks";
-import { applyAuditHooks } from "./auditHooks";
 dotenv.config();
 
 export const sequelize = new Sequelize({
@@ -24,8 +23,10 @@ export const sequelize = new Sequelize({
 // Apply tenant isolation hooks
 applyTenantHooks(sequelize);
 
-// Apply audit event hooks
-applyAuditHooks(sequelize);
+// NOTE: applyAuditHooks is intentionally NOT called here.
+// It is called in src/index.ts AFTER all models are imported,
+// to prevent a circular dependency:
+//   database.ts → auditHooks → auditContext → withAuditEvent → database.ts
 
 export const connectDB = async () => {
   try {

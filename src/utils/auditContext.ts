@@ -59,3 +59,5 @@ export const auditContext = {
     }
   },
 };
+
+export { withAuditEvent, AuditEventContext, AuditEventOptions, AuditEventCallback } from "./withAuditEvent";

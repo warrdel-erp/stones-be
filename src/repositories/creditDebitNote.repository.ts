@@ -67,6 +67,7 @@ export const updateCreditDebitNote = async (id: number, updateData: any, transac
     const [affectedRows] = await scoped(models.CreditDebitNote).update(updateData, {
         where: { id },
         transaction,
+        individualHooks: true,
     });
 
     if (affectedRows === 0) {

@@ -11,21 +11,15 @@ import { Transaction } from "sequelize";
 import { SALE_ORDER_PRODUCT_STAGES, SALES_ORDER_STATUS } from "../constants/tableTypes";
 import * as models from "../models";
 import { scoped } from "../utils/scoped";
-
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Create multiple SalesOrderProduct entries
 export const createSalesOrderProducts = async (products: any[], salesOrderId: number, transaction?: Transaction) => {
-  const createdProducts = [];
-
-  const shouldCommitTransaction = !transaction;
-
-  if (!transaction) {
-    transaction = await sequelize.transaction();
-  }
-
-  try {
+  const executeCreate = async (tx: Transaction) => {
+    const createdProducts = [];
     for (const product of products) {
-      const inventoryProduct: any = await inventoryProductRepository.findInventoryProductById(product.inventoryProductId, transaction);
+      const inventoryProduct: any = await inventoryProductRepository.findInventoryProductById(product.inventoryProductId, tx);
 
       // Validate unitPrice is greater than 0
       const priceNum = Number(product.unitPrice);
@@ -34,9 +28,9 @@ export const createSalesOrderProducts = async (products: any[], salesOrderId: nu
       }
 
       // can't add to SO if it is in hold (check inventoryProduct hold)
-      const hold = await holdRepository.findHoldByInventoryProductId(product.inventoryProductId, transaction);
+      const hold = await holdRepository.findHoldByInventoryProductId(product.inventoryProductId, tx);
       if (hold) {
-        const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction);
+        const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, tx);
         if (!salesOrder?.holdId || salesOrder.holdId !== hold.holdId) {
           const itemCode = inventoryProduct?.combinedNumber || `ID: ${product.inventoryProductId}`;
           throw new AppError(`Inventory product ${itemCode} is on hold`, 400);
@@ -51,13 +45,13 @@ export const createSalesOrderProducts = async (products: any[], salesOrderId: nu
       // Calculate receivingAreaSqFt if it's a slab type
       let receivingAreaSqFt = null;
       if (inventoryProduct.isSlabType) {
-        const slab: any = await slabRepository.getSlabByInventoryProductId(product.inventoryProductId, transaction);
+        const slab: any = await slabRepository.getSlabByInventoryProductId(product.inventoryProductId, tx);
         if (slab) {
           receivingAreaSqFt = slab.receivedSqrFt;
         }
       }
 
-      const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction)
+      const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, tx);
 
       // Create new sales order product entry
       const newProduct = await salesOrderProductRepository.createSalesOrderProduct(
@@ -69,42 +63,33 @@ export const createSalesOrderProducts = async (products: any[], salesOrderId: nu
           soDiscountPercentage: Number(salesOrder?.discountPercentage) || 0,
           receivingAreaSqFt,
         },
-        transaction
+        tx
       );
 
       // Update inventory product status to ALLOCATED
       await inventoryProductRepository.updateInventoryProductStatusById(
         product.inventoryProductId,
         INVENTORY_ITEM_STATUS.ALLOCATED,
-        transaction
+        tx
       );
 
       createdProducts.push(newProduct);
     }
-
-    if (shouldCommitTransaction) {
-      await transaction.commit();
-    }
     return createdProducts;
-  } catch (error) {
-    if (shouldCommitTransaction) {
-      await transaction.rollback();
-    }
-    throw error;
+  };
+
+  if (transaction) {
+    return await executeCreate(transaction);
   }
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PRODUCT_ADD, async ({ transaction: tx }) => {
+    return await executeCreate(tx);
+  });
 };
 
 // Update multiple SalesOrderProduct entries
 export const updateSalesOrderProducts = async (products: any[], transaction?: Transaction) => {
-  const updatedProducts = [];
-
-  const shouldCommitTransaction = !transaction;
-
-  if (!transaction) {
-    transaction = await sequelize.transaction();
-  }
-
-  try {
+  const executeUpdate = async (tx: Transaction) => {
+    const updatedProducts = [];
     for (const product of products) {
       if (!product.id) {
         throw new AppError("Product id is required for update", 400);
@@ -117,7 +102,7 @@ export const updateSalesOrderProducts = async (products: any[], transaction?: Tr
       // Fetch existing product with SOid because update should happen when product belongs to given SO
       const existingProduct = await salesOrderProductRepository.findByIdSimple(
         product.id,
-        transaction
+        tx
       );
 
       if (!existingProduct) {
@@ -129,21 +114,19 @@ export const updateSalesOrderProducts = async (products: any[], transaction?: Tr
       }
 
       // Prevent updating `inventoryProductId` & `salesOrderId`
-      await salesOrderProductRepository.updateSalesOrderProduct(product.id, product, transaction);
+      await salesOrderProductRepository.updateSalesOrderProduct(product.id, product, tx);
 
       updatedProducts.push({ id: product.id, ...product });
     }
-
-    if (shouldCommitTransaction) {
-      await transaction.commit();
-    }
     return updatedProducts;
-  } catch (error) {
-    if (shouldCommitTransaction) {
-      await transaction.rollback();
-    }
-    throw error;
+  };
+
+  if (transaction) {
+    return await executeUpdate(transaction);
   }
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PRODUCT_UPDATE, async ({ transaction: tx }) => {
+    return await executeUpdate(tx);
+  });
 };
 
 // Fetch all SalesOrderProducts linked to a SalesOrder
@@ -197,30 +180,30 @@ export const validateSalesOrderProducts = async (soProducts: any[]) => {
 };
 
 export const updatePickedStatus = async (soProductId: number, picked: boolean) => {
-  const soProduct = await salesOrderProductRepository.getSOproductWithSOAndLO(soProductId);
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PRODUCT_PICK, async ({ transaction }) => {
+    const soProduct = await salesOrderProductRepository.getSOproductWithSOAndLO(soProductId);
 
-  if (!soProduct) {
-    throw new AppError("Sales Order Product not found.", 400);
-  }
+    if (!soProduct) {
+      throw new AppError("Sales Order Product not found.", 400);
+    }
 
-  // If sales order is not in PENDING status, it can't be picked.
-  if (soProduct.salesOrder.status !== SALES_ORDER_STATUS.OPEN) {
-    throw new AppError(`Packaging List is in ${soProduct.saleOrder.status}. So product can't be picked.`, 400);
-  }
+    // If sales order is not in PENDING status, it can't be picked.
+    if (soProduct.salesOrder.status !== SALES_ORDER_STATUS.OPEN) {
+      throw new AppError(`Packaging List is in ${soProduct.saleOrder.status}. So product can't be picked.`, 400);
+    }
 
-  // If sales order is not in PENDING status, it can't be picked.
-  if (soProduct.stage.status === SALE_ORDER_PRODUCT_STAGES.INVOICED) {
-    throw new AppError(`Product is already invoiced. So product can't be picked`, 400);
-  }
+    // If sales order is not in PENDING status, it can't be picked.
+    if (soProduct.stage.status === SALE_ORDER_PRODUCT_STAGES.INVOICED) {
+      throw new AppError(`Product is already invoiced. So product can't be picked`, 400);
+    }
 
-  return await salesOrderProductRepository.updatePickedStatus(soProductId, picked);
+    return await salesOrderProductRepository.updatePickedStatus(soProductId, picked, transaction);
+  });
 };
 
 export const swapSalesOrderProduct = async (salesOrderProductId: number, data: any) => {
-  const transaction = await sequelize.transaction();
-
-  try {
-    const { id, ...salesOrderProduct } = await salesOrderProductRepository.findByIdSimple(salesOrderProductId);
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PRODUCT_SWAP, async ({ transaction }) => {
+    const { id, ...salesOrderProduct } = await salesOrderProductRepository.findByIdSimple(salesOrderProductId, transaction);
 
     if (!salesOrderProduct) {
       throw new Error("Sales Order Product not found.");
@@ -260,11 +243,8 @@ export const swapSalesOrderProduct = async (salesOrderProductId: number, data: a
       transaction
     );
 
-    transaction.commit();
-  } catch (error) {
-    transaction.rollback();
-    throw error;
-  }
+    return { message: "Sales Order Product swapped successfully" };
+  });
 };
 
 export const getSwapHistory = async (salesOrderProductId: number) => {
@@ -282,9 +262,7 @@ export const getSwapHistory = async (salesOrderProductId: number) => {
 };
 
 export const deleteSalesOrderProduct = async (soProductId: number) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PRODUCT_DELETE, async ({ transaction }) => {
     // Find the sales order product
     const salesOrderProduct = await salesOrderProductRepository.findByIdSimple(soProductId, transaction);
 
@@ -334,16 +312,11 @@ export const deleteSalesOrderProduct = async (soProductId: number) => {
         }
         await scoped(models.SalesOrderRequirementLine).update(
           { allocatedCount: remainingCount, status },
-          { where: { id: reqLine.id }, transaction }
+          { where: { id: reqLine.id }, transaction, individualHooks: true }
         );
       }
     }
 
-    await transaction.commit();
-
     return { message: "Sales Order Product deleted successfully" };
-  } catch (error: any) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

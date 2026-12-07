@@ -20,6 +20,8 @@ import * as journalEntryServices from '../services/journalEntry.service';
 import * as ledgerAccountService from '../services/ledgerAccount.service';
 import * as tradeServiceService from '../services/tradeService.service';
 import { requestContext } from "../utils/requestContext";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 interface InvoiceWithProducts {
     packagingList?: {
@@ -35,9 +37,7 @@ interface InvoiceWithProducts {
 }
 
 export const createReturn = async (invoiceId: number, productIds: number[], userId: number, services?: any[], clientId?: number) => {
-    const transaction = await sequelize.transaction();
-
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.RETURN_CREATE, async ({ transaction }) => {
         // Get invoice with its products
         const invoice = await returnRepository.getInvoiceWithProducts(invoiceId, transaction);
         const invoiceData = invoice?.get({ plain: true }) as InvoiceWithProducts;
@@ -117,12 +117,8 @@ export const createReturn = async (invoiceId: number, productIds: number[], user
             description: `Return initiated for Sales Invoice #${invoiceId}.`,
         }, transaction);
 
-        await transaction.commit();
         return returnRecord;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 export const getReturnById = async (returnId: number, transaction?: Transaction) => {
@@ -149,10 +145,7 @@ export const getReturnById = async (returnId: number, transaction?: Transaction)
 }
 
 export const confirmReturn = async (returnId: number, locationId: number, clientId: number, pTransaction?: Transaction) => {
-    const transaction = pTransaction || await sequelize.transaction();
-    const shouldCommit = !pTransaction;
-
-    try {
+    const executeConfirm = async (transaction: Transaction) => {
         // Get return with its products
         const returnRecord: any = await getReturnById(returnId, transaction);
 
@@ -523,24 +516,21 @@ await activityService.logActivity({
     locationId
 }, transaction);
 
-if (shouldCommit) {
-    await transaction.commit();
-}
-return returnRecord;
-    } catch (error) {
-    if (shouldCommit) {
-        await transaction.rollback();
+        return returnRecord;
+    };
+
+    if (pTransaction) {
+        return await executeConfirm(pTransaction);
     }
-    throw error;
-}
+    return await withAuditEvent(AUDIT_EVENTS.RETURN_CONFIRM, async ({ transaction }) => {
+        return await executeConfirm(transaction);
+    });
 };
 
 export const cancelReturn = async (returnId: number) => {
-    const transaction = await sequelize.transaction();
-
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.RETURN_CANCEL, async ({ transaction }) => {
         // Get return record
-        const returnRecord: any = await returnRepository.getReturnById(returnId);
+        const returnRecord: any = await returnRepository.getReturnById(returnId, transaction);
 
         if (!returnRecord) {
             throw new AppError("Return not found", 404);
@@ -567,12 +557,8 @@ export const cancelReturn = async (returnId: number) => {
             description: `Return #${returnId} has been cancelled/rejected.`,
         }, transaction);
 
-        await transaction.commit();
         return returnRecord;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 export const getAllReturnsPaginated = async (page: number, limit: number, clientId: number, filter: any, search?: string) => {
@@ -580,20 +566,15 @@ export const getAllReturnsPaginated = async (page: number, limit: number, client
 };
 
 export const updateReturnProductsAndConfirm = async (returnId: number, locationId: number, productIds: number[], clientId: number) => {
-    const transaction = await sequelize.transaction();
-    try {
-
+    return await withAuditEvent(AUDIT_EVENTS.RETURN_UPDATE_AND_CONFIRM, async ({ transaction }) => {
         // 1. Get the return record and check status
-        const returnRecord: any = await returnRepository.getReturnById(returnId);
+        const returnRecord: any = await returnRepository.getReturnById(returnId, transaction);
         if (!returnRecord) {
             throw new AppError("Return not found", 404);
         }
         if (returnRecord.status !== RETURN_STATUS.INITIATED) {
             throw new AppError("Only initiated returns can be updated and confirmed", 400);
         }
-
-        // Get invoice with its products
-        // await validateProductsBelongsToGivenInvoice(returnRecord, transaction, productIds);
 
         // 2. Delete all previous ReturnProduct for this return (Because if less slabs are confirmed then initiated then remaining are not more in return)
         await returnRepository.deleteReturnProductsByReturnId(returnId, transaction);
@@ -609,13 +590,8 @@ export const updateReturnProductsAndConfirm = async (returnId: number, locationI
         // 4. Call confirmReturn with the transaction
         const confirmedReturn = await confirmReturn(returnId, locationId, clientId, transaction);
 
-        await transaction.commit();
-
         return confirmedReturn;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 async function validateProductsBelongsToGivenInvoice(returnRecord: any, transaction: Transaction, productIds: number[]) {

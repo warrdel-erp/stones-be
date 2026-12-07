@@ -15,7 +15,7 @@ import { scoped } from "../utils/scoped";
  * Bulk insert payment bills.
  */
 export const createPaymentBills = async (data: any[], transaction?: Transaction) => {
-  return await scoped(models.PaymentBill).bulkCreate(data, { transaction });
+  return await scoped(models.PaymentBill).bulkCreate(data, { transaction, individualHooks: true });
 };
 
 /**

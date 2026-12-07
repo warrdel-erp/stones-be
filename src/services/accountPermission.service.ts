@@ -1,6 +1,8 @@
 import { sequelize } from "../config/database";
 import * as accountPermissionRepository from "../repositories/accountPermission.repository";
 import * as userRepository from "../repositories/user.repository";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Get Permissions by Account ID (resolves permissions via user's assigned Role)
 export const getPermissionsByAccountId = async (accountId: number) => {
@@ -20,8 +22,7 @@ export const updateAccountPermissions = async (
   accountId: number,
   permissions: string[]
 ) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PERMISSION_UPDATE, async ({ transaction }) => {
     // Clear existing direct permissions
     await accountPermissionRepository.clearAccountPermissions(accountId, transaction);
 
@@ -34,10 +35,6 @@ export const updateAccountPermissions = async (
       await accountPermissionRepository.createAccountPermissions(permissionData, transaction);
     }
 
-    await transaction.commit();
     return await getPermissionsByAccountId(accountId);
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

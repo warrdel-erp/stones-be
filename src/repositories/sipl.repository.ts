@@ -448,6 +448,7 @@ export const updateSIPL = async (id: number, data: any, transaction: Transaction
   await scoped(models.SIPL).update(data, {
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -503,6 +504,6 @@ export const updateSiplS3FileId = async (
 ) => {
   return await models.SIPL.update(
     { s3FileId },
-    { where: { id: siplId }, transaction }
+    { where: { id: siplId }, transaction, individualHooks: true }
   );
 };

@@ -9,6 +9,8 @@ import * as activityService from '../services/activity.service';
 import { requestContext } from '../utils/requestContext';
 import { AppError } from '../helper/appError';
 import { isSalesOrderDraft } from '../utils/salesOrder.util';
+import { withAuditEvent } from '../utils/withAuditEvent';
+import { AUDIT_EVENTS } from '../constants/auditEvents';
 
 type DeliveryReference = { id: number; referenceType: 'packagingList' | 'loadingOrder'; salesOrderProductIds?: number[] };
 
@@ -36,7 +38,7 @@ export const initiateDelivery = async (
 
     const fromLocation = [0, 0];
 
-    return await sequelize.transaction(async (transaction) => {
+    return await withAuditEvent(AUDIT_EVENTS.DELIVERY_INITIATE, async ({ transaction }) => {
         let delivery = existingPendingDelivery;
         if (delivery) {
             fromLocation[0] = delivery.get('fromLat') as number;
@@ -166,7 +168,7 @@ export const approveDeliveryOrders = async (orders: Array<{ id: number; order: n
         throw new Error("All order's order number must be unique.");
     }
 
-    return await sequelize.transaction(async (transaction) => {
+    return await withAuditEvent(AUDIT_EVENTS.DELIVERY_APPROVE, async ({ transaction }) => {
         const deliveryAddresses = await deliveryRepository.findDeliveryAddressesByIds(orders.map(o => o.id));
 
         if (deliveryAddresses.length !== orders.length) {
@@ -205,7 +207,7 @@ export const approveDeliveryOrders = async (orders: Array<{ id: number; order: n
 };
 
 export const completeDelivery = async (deliveryId: number, clientId: number) => {
-    return await sequelize.transaction(async (transaction) => {
+    return await withAuditEvent(AUDIT_EVENTS.DELIVERY_COMPLETE, async ({ transaction }) => {
         const delivery = await deliveryRepository.findDeliveryById(deliveryId, clientId);
         if (!delivery) throw new Error(`Delivery with id ${deliveryId} not found or does not belong to your client.`);
         const deliveryData = delivery.get({ plain: true }) as any;
@@ -218,7 +220,7 @@ export const completeDelivery = async (deliveryId: number, clientId: number) => 
 };
 
 export const rejectDelivery = async (deliveryId: number, clientId: number) => {
-    return await sequelize.transaction(async (transaction) => {
+    return await withAuditEvent(AUDIT_EVENTS.DELIVERY_REJECT, async ({ transaction }) => {
         const delivery = await deliveryRepository.findDeliveryById(deliveryId, clientId);
         if (!delivery) throw new Error(`Delivery with id ${deliveryId} not found or does not belong to your client.`);
         const deliveryData = delivery.get({ plain: true }) as any;
@@ -241,7 +243,7 @@ export const getDeliveriesForDriver = async (driverUserId: number, statuses?: st
 };
 
 export const startDelivery = async (deliveryId: number, driverUserId: number) => {
-    return await sequelize.transaction(async (transaction) => {
+    return await withAuditEvent(AUDIT_EVENTS.DELIVERY_START, async ({ transaction }) => {
         const delivery = await deliveryRepository.findDeliveryById(deliveryId);
         if (!delivery) throw new Error(`Delivery with id ${deliveryId} not found.`);
         const deliveryData = delivery.get({ plain: true }) as any;
@@ -254,7 +256,7 @@ export const startDelivery = async (deliveryId: number, driverUserId: number) =>
 };
 
 export const driverCompleteDelivery = async (deliveryId: number, driverUserId: number) => {
-    return await sequelize.transaction(async (transaction) => {
+    return await withAuditEvent(AUDIT_EVENTS.DELIVERY_COMPLETE, async ({ transaction }) => {
         const delivery = await deliveryRepository.findDeliveryById(deliveryId);
         if (!delivery) throw new Error(`Delivery with id ${deliveryId} not found.`);
         const deliveryData = delivery.get({ plain: true }) as any;
@@ -267,7 +269,7 @@ export const driverCompleteDelivery = async (deliveryId: number, driverUserId: n
 };
 
 export const startDeliveryManager = async (deliveryId: number, clientId: number) => {
-    return await sequelize.transaction(async (transaction) => {
+    return await withAuditEvent(AUDIT_EVENTS.DELIVERY_START, async ({ transaction }) => {
         const delivery = await deliveryRepository.findDeliveryById(deliveryId, clientId);
         if (!delivery) throw new AppError(`Delivery with id ${deliveryId} not found or does not belong to your client.`, 404);
         const deliveryData = delivery.get({ plain: true }) as any;

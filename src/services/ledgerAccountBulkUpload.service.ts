@@ -5,6 +5,8 @@ import * as models from "../models";
 import { COA_SUB_HEADERS } from "../constants/coa";
 import { Transaction } from "sequelize";
 import { scoped } from "../utils/scoped";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 interface NormalizedRow {
   rowNum: number;
@@ -248,7 +250,7 @@ export const bulkUploadLedgerAccounts = async (fileBuffer: Buffer, userId: numbe
   validateHeaders(data);
   const normalizedRows = normalizeAndValidateRows(data);
 
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.LEDGER_ACCOUNT_BULK_UPLOAD, async ({ transaction }) => {
     // Retrieve all existing ledger accounts for this client using scoped findAll
     const existingAccounts = await scoped(models.LedgerAccount).findAll({
       transaction
