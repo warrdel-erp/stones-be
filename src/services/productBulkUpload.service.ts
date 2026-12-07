@@ -8,6 +8,8 @@ import * as ledgerAccountRepository from "../repositories/ledgerAccount.reposito
 import { DEFAULT_LEDGER_ACCOUNT_KEYS } from "../constants/coa";
 import { productSchema } from "../validators/product.validator";
 import * as models from "../models";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Entry point for bulk product upload.
@@ -32,7 +34,7 @@ export const bulkUploadProducts = async (fileBuffer: Buffer, userId: number, cli
   };
 
   // Wrap everything in a single transaction as requested
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.PRODUCT_BULK_UPLOAD, async ({ transaction }) => {
     // Stage 1: Parse File
     const csvRows = parseProductFile(fileBuffer);
 
@@ -250,7 +252,7 @@ const validateSubcategoryColumn = async (rows: any[], clientId: number, errors: 
   if (toCreate.length > 0) {
     const created = await models.ProductSubCategory.bulkCreate(
       toCreate.map(tc => ({ ...tc, clientId })),
-      { transaction, returning: true }
+      { transaction, returning: true, individualHooks: true }
     );
     created.forEach((sc: any) => {
       const data = subCatMap.get(sc.name.toLowerCase())!;
@@ -276,7 +278,7 @@ const validateGroupColumn = async (rows: any[], clientId: number, userId: number
   if (missing.length > 0) {
     const created = await models.ProductGroup.bulkCreate(
       missing.map(name => ({ name, clientId, createdBy: userId })),
-      { transaction, returning: true }
+      { transaction, returning: true, individualHooks: true }
     );
     created.forEach((g: any) => nameToId.set(g.name.toLowerCase(), g.id));
   }
@@ -307,7 +309,7 @@ const validateBaseColorColumn = async (rows: any[], clientId: number, userId: nu
   if (missing.length > 0) {
     const created = await models.ProductBaseColor.bulkCreate(
       missing.map(name => ({ name, clientId, createdBy: userId })),
-      { transaction, returning: true }
+      { transaction, returning: true, individualHooks: true }
     );
     created.forEach((c: any) => nameToId.set(c.name.toLowerCase(), c.id));
   }
@@ -338,7 +340,7 @@ const validateFinishColumn = async (rows: any[], clientId: number, userId: numbe
   if (missing.length > 0) {
     const created = await models.ProductFinish.bulkCreate(
       missing.map(name => ({ name, clientId, createdBy: userId })),
-      { transaction, returning: true }
+      { transaction, returning: true, individualHooks: true }
     );
     created.forEach((f: any) => nameToId.set(f.name.toLowerCase(), f.id));
   }

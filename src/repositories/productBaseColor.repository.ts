@@ -1,8 +1,9 @@
+import { Transaction } from "sequelize";
 import * as models from "../models";
 import { scoped } from "../utils/scoped";
 
-export const create = async (data: any) => {
-    return await scoped(models.ProductBaseColor).create(data);
+export const create = async (data: any, transaction?: Transaction) => {
+    return await scoped(models.ProductBaseColor).create(data, { transaction });
 };
 
 export const findAll = async (clientId: number) => {
@@ -21,8 +22,9 @@ export const findAll = async (clientId: number) => {
     });
 };
 
-export const findById = async (id: number, clientId: number) => {
+export const findById = async (id: number, clientId: number, transaction?: Transaction) => {
     return await models.ProductBaseColor.findByPk(id, {
+        transaction,
         include: [
             {
                 model: models.User,
@@ -37,15 +39,15 @@ export const findById = async (id: number, clientId: number) => {
     });
 };
 
-export const update = async (id: number, data: any) => {
-    const baseColor = await models.ProductBaseColor.findByPk(id);
+export const update = async (id: number, data: any, transaction?: Transaction) => {
+    const baseColor = await models.ProductBaseColor.findByPk(id, { transaction });
     if (!baseColor) return null;
-    return await baseColor.update(data);
+    return await baseColor.update(data, { transaction });
 };
 
-export const remove = async (id: number, clientId: number) => {
-    const baseColor = await findById(id, clientId);
+export const remove = async (id: number, clientId: number, transaction?: Transaction) => {
+    const baseColor = await findById(id, clientId, transaction);
     if (!baseColor) return false;
-    await baseColor.destroy();
+    await baseColor.destroy({ transaction });
     return true;
 };

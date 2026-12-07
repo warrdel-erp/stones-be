@@ -140,7 +140,7 @@ export const updateLoadingOrder = async (id: number, data: any, transaction?: Tr
   const loadingOrder = await models.LoadingOrder.findByPk(id, { transaction });
   if (!loadingOrder) return null;
 
-  await loadingOrder.update(data);
+  await loadingOrder.update(data, { transaction });
   return loadingOrder;
 };
 
@@ -181,7 +181,8 @@ export const updateLoadingOrderByPackagingListId = async (
 ) => {
   return await scoped(models.LoadingOrder).update(data, {
     where: { packagingListId },
-    transaction
+    transaction,
+    individualHooks: true
   });
 };
 

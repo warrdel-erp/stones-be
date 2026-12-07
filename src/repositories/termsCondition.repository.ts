@@ -14,13 +14,13 @@ export const getTermsConditionByFilter = async (filter: WhereOptions, transactio
 };
 
 // Get terms condition by ID.
-export const getTermsConditionById = async (id: number) => {
-  return await models.TermsCondition.findByPk(id);
+export const getTermsConditionById = async (id: number, transaction?: Transaction) => {
+  return await models.TermsCondition.findByPk(id, { transaction });
 };
 
 // Update terms condition by ID.
 export const updateTermsCondition = async (id: number, data: Partial<TermsCondition>, transaction?: Transaction) => {
-  return await scoped(models.TermsCondition).update(data, { where: { id }, transaction, returning: true });
+  return await scoped(models.TermsCondition).update(data, { where: { id }, transaction, individualHooks: true, returning: true });
 };
 
 

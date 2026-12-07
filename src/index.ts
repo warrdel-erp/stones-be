@@ -5,7 +5,8 @@ import cors from "cors";
 import helmet from "helmet";
 import express, { urlencoded } from "express";
 import { limiter } from "./middleware/rateLimiter";
-import { connectDB } from "./config/database";
+import { connectDB, sequelize } from "./config/database";
+import { applyAuditHooks } from "./config/auditHooks";
 import { errorHandler } from "./middleware/errorHandler";
 // import { syncModels } from "./config/syncModels";
 
@@ -51,6 +52,7 @@ import advancedDepositRoutes from "./routes/advancedDeposit.routes";
 import returnRoutes from "./routes/return.routes";
 import deliveryRoutes from "./routes/delivery.routes";
 import driverDeliveryRoutes from "./routes/driverDelivery.routes";
+import eventRoutes from "./routes/event.routes";
 import serviceRoutes from "./routes/service.routes";
 import serviceCategoryRoutes from "./routes/serviceCategory.routes";
 import tradeServiceRoutes from "./routes/tradeService.routes";
@@ -156,9 +158,15 @@ app.use("/api/document-numbering", documentNumberingRoutes);
 // Driver
 app.use("/api/driver/delivery", driverDeliveryRoutes);
 
+// Audit event logs
+app.use("/api/events", eventRoutes);
 
 // Global error handler - must be placed after all routes
 app.use(errorHandler);
+
+// Apply audit hooks here (after all models are imported) to avoid circular dependency:
+//   database.ts → auditHooks → withAuditEvent → database.ts
+applyAuditHooks(sequelize);
 
 // Start server
 connectDB().then(() => {

@@ -31,6 +31,8 @@ import * as paymentBillRepository from "../repositories/paymentBills.repository"
 import _ from "lodash";
 import * as vendorContactRepository from "../repositories/vendorContact.repository";
 import { COUNTRIES } from "../constants/countries";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const parseCountryToId = (country: any): string | null => {
   if (country === null || country === undefined) return null;
@@ -76,8 +78,7 @@ export const parseCountryToId = (country: any): string | null => {
 
 // Service function to create a vendor.
 export const registerVendor = async (vendorData: any, clientId: number) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.VENDOR_CREATE, async ({ transaction }) => {
     if (!vendorData.name) {
       throw new Error("Name is a required field.");
     }
@@ -133,12 +134,8 @@ export const registerVendor = async (vendorData: any, clientId: number) => {
 
     const ledgerAccount = await ledgerAccountRepository.createLedgerAccount(ledgerAccountData, transaction);
 
-    await transaction.commit();
     return { vendor: newVendor, ledgerAccount };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Update vendor
@@ -152,10 +149,12 @@ export const updateVendor = async (id: number, data: any) => {
     data.shippingCountry = data.shippingCountry ? String(data.shippingCountry) : null;
   }
 
-  const updatedVendor = await vendorRepository.updateVendorById(id, data);
-  if (!updatedVendor) throw new AppError("Vendor not found or update failed", 400);
+  return await withAuditEvent(AUDIT_EVENTS.VENDOR_UPDATE, async ({ transaction }) => {
+    const updatedVendor = await vendorRepository.updateVendorById(id, data, transaction);
+    if (!updatedVendor) throw new AppError("Vendor not found or update failed", 400);
 
-  return updatedVendor;
+    return updatedVendor;
+  });
 };
 
 // Get all vendors with pagination.
@@ -650,7 +649,7 @@ export const bulkUploadVendors = async (fileBuffer: Buffer, userId: number, clie
   }));
 
   // 6. Bulk create within transaction
-  const result = await sequelize.transaction(async (transaction) => {
+  const result = await withAuditEvent(AUDIT_EVENTS.VENDOR_BULK_UPLOAD, async ({ transaction }) => {
     // Create Note records first and assign internalNotesId to each vendor data object
     for (const vendor of vendorsToCreate as any[]) {
       if (vendor.internalNotes && String(vendor.internalNotes).trim()) {
@@ -722,9 +721,7 @@ export const writeOffVendorPayable = async (
   locationId: number,
   amount?: number
 ) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.VENDOR_PAYABLE_WRITE_OFF, async ({ transaction }) => {
     let vendorId: number;
     let totalPayableAmount: number;
     let entryForId: number;
@@ -835,16 +832,12 @@ export const writeOffVendorPayable = async (
       transaction
     );
 
-    await transaction.commit();
     return {
       referenceId,
       referenceType,
       writtenOffAmount: writeOffAmount,
       remainingBalance: decimalSubtract(remainingBalance, writeOffAmount),
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 

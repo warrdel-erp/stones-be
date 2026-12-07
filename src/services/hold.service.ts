@@ -6,6 +6,8 @@ import { sequelize } from "../config/database";
 import { INVENTORY_ITEM_STATUS } from "../constants";
 import { CUSTOMER_TYPE, HOLD_STAGES } from "../constants/tableTypes";
 import { isHoldClosed } from "../utils/hold.util";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Create a new hold with items
@@ -22,9 +24,7 @@ export const createHold = async (
     clientId: number,
     locationId: number
 ) => {
-    const transaction = await sequelize.transaction();
-
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.HOLD_CREATE, async ({ transaction }) => {
         if (!data.fabricatorId) {
             throw new AppError("Fabricator is required", 400);
         }
@@ -99,13 +99,8 @@ export const createHold = async (
 
         await holdRepository.createHoldItems(items, transaction);
 
-        await transaction.commit();
-
         return hold;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 /**
@@ -143,50 +138,54 @@ export const getAllHolds = async (
  * Delete hold
  */
 export const deleteHold = async (id: number, clientId: number) => {
-    // Validate hold exists and belongs to client
-    const hold = await holdRepository.findHoldByIdAndClient(id, clientId);
+    return await withAuditEvent(AUDIT_EVENTS.HOLD_DELETE, async ({ transaction }) => {
+        // Validate hold exists and belongs to client
+        const hold = await holdRepository.findHoldByIdAndClient(id, clientId);
 
-    if (!hold) {
-        throw new AppError("Hold not found", 404);
-    }
+        if (!hold) {
+            throw new AppError("Hold not found", 404);
+        }
 
-    if (isHoldClosed(hold)) {
-        throw new AppError("Hold cannot be deleted because it is closed", 400);
-    }
+        if (isHoldClosed(hold)) {
+            throw new AppError("Hold cannot be deleted because it is closed", 400);
+        }
 
-    const deletedCount = await holdRepository.deleteHold(id);
+        const deletedCount = await holdRepository.deleteHold(id, transaction);
 
-    if (deletedCount === 0) {
-        throw new AppError("Failed to delete hold", 500);
-    }
+        if (deletedCount === 0) {
+            throw new AppError("Failed to delete hold", 500);
+        }
 
-    return { message: "Hold deleted successfully" };
+        return { message: "Hold deleted successfully" };
+    });
 };
 
 /**
  * Delete hold item
  */
 export const deleteHoldItem = async (id: number, clientId: number) => {
-  // Validate hold item exists and belongs to client
-  const item = await holdRepository.findHoldItemByIdAndClient(id, clientId);
+  return await withAuditEvent(AUDIT_EVENTS.HOLD_ITEM_DELETE, async ({ transaction }) => {
+    // Validate hold item exists and belongs to client
+    const item = await holdRepository.findHoldItemByIdAndClient(id, clientId);
 
-  if (!item) {
-    throw new AppError("Hold item not found", 404);
-  }
+    if (!item) {
+      throw new AppError("Hold item not found", 404);
+    }
 
-  // Fetch the hold to check its stage
-  const hold = await holdRepository.findHoldByIdAndClient(item.holdId, clientId);
-  if (isHoldClosed(hold)) {
-    throw new AppError("Hold items cannot be deleted from a closed Hold", 400);
-  }
+    // Fetch the hold to check its stage
+    const hold = await holdRepository.findHoldByIdAndClient(item.holdId, clientId);
+    if (isHoldClosed(hold)) {
+      throw new AppError("Hold items cannot be deleted from a closed Hold", 400);
+    }
 
-  const deletedCount = await holdRepository.deleteHoldItem(id);
+    const deletedCount = await holdRepository.deleteHoldItem(id, transaction);
 
-  if (deletedCount === 0) {
-    throw new AppError("Failed to delete hold item", 500);
-  }
+    if (deletedCount === 0) {
+      throw new AppError("Failed to delete hold item", 500);
+    }
 
-  return { message: "Hold item deleted successfully" };
+    return { message: "Hold item deleted successfully" };
+  });
 };
 
 /**
@@ -197,26 +196,28 @@ export const updateHoldItem = async (
   clientId: number,
   data: { unitPrice: number }
 ) => {
-  // Validate hold item exists and belongs to client
-  const item = await holdRepository.findHoldItemByIdAndClient(id, clientId);
+  return await withAuditEvent(AUDIT_EVENTS.HOLD_ITEM_UPDATE, async ({ transaction }) => {
+    // Validate hold item exists and belongs to client
+    const item = await holdRepository.findHoldItemByIdAndClient(id, clientId);
 
-  if (!item) {
-    throw new AppError("Hold item not found", 404);
-  }
+    if (!item) {
+      throw new AppError("Hold item not found", 404);
+    }
 
-  // Fetch the hold to check its stage
-  const hold = await holdRepository.findHoldByIdAndClient(item.holdId, clientId);
-  if (isHoldClosed(hold)) {
-    throw new AppError("Hold items cannot be updated in a closed Hold", 400);
-  }
+    // Fetch the hold to check its stage
+    const hold = await holdRepository.findHoldByIdAndClient(item.holdId, clientId);
+    if (isHoldClosed(hold)) {
+      throw new AppError("Hold items cannot be updated in a closed Hold", 400);
+    }
 
-  const [updatedCount] = await holdRepository.updateHoldItem(id, { unitPrice: data.unitPrice });
+    const [updatedCount] = await holdRepository.updateHoldItem(id, { unitPrice: data.unitPrice }, transaction);
 
-  if (updatedCount === 0) {
-    throw new AppError("Failed to update hold item", 500);
-  }
+    if (updatedCount === 0) {
+      throw new AppError("Failed to update hold item", 500);
+    }
 
-  return { message: "Hold item updated successfully" };
+    return { message: "Hold item updated successfully" };
+  });
 };
 
 /**
@@ -243,8 +244,7 @@ export const extendHoldExpiry = async (
     throw new AppError("Cannot extend expiry for a closed hold", 400);
   }
 
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.HOLD_EXPIRY_EXTEND, async ({ transaction }) => {
     const oldExpiresAt = hold.expiresAt ? new Date(hold.expiresAt) : new Date(hold.createdAt);
     const baseTime = Math.max(oldExpiresAt.getTime(), Date.now());
     const newExpiresAt = new Date(baseTime + days * 24 * 60 * 60 * 1000);
@@ -265,10 +265,6 @@ export const extendHoldExpiry = async (
     // Update current hold expiresAt
     await holdRepository.updateHold(id, { expiresAt: newExpiresAt } as any, transaction);
 
-    await transaction.commit();
-    return await holdRepository.getHoldById(id);
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+    return await holdRepository.getHoldById(id, transaction);
+  });
 };

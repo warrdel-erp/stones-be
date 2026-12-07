@@ -72,6 +72,7 @@ export const updateCustomerAddress = async (id: number, data: any, transaction?:
   return await scoped(models.CustomerAddress).update(data, {
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -79,6 +80,7 @@ export const deleteCustomerAddress = async (id: number, transaction?: Transactio
   return await scoped(models.CustomerAddress).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 

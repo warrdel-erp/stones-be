@@ -18,6 +18,8 @@ import {
   decimalGreaterThan,
   decimalMultiply,
 } from "../helper/decimal";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export async function getSlabLogsBySlabIdService(slabId: number) {
   return await slabRepository.findByIdWithLogs(slabId);
@@ -41,17 +43,18 @@ export const updateSlab = async (slabId: number, updateData: any) => {
     throw new AppError("Slab cannot be updated as the SIPL is locked (received or canceled)", 400);
   }
 
-  return await slabRepository.updateSlabById(slabId, updateData);
+  return await withAuditEvent(AUDIT_EVENTS.SLAB_UPDATE, async ({ transaction }) => {
+    return await slabRepository.updateSlabById(slabId, updateData, transaction);
+  });
 };
 
 // Bulk update slabs
 export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string]: any }>) => {
   if (!slabsData || slabsData.length === 0) return 0;
 
-  const transaction = await sequelize.transaction(); // Explicitly start transaction
-  let affectedRows = 0;
+  return await withAuditEvent(AUDIT_EVENTS.SLAB_BULK_UPDATE, async ({ transaction }) => {
+    let affectedRows = 0;
 
-  try {
     for (const slabData of slabsData) {
       const { id, binId, ...updateFields } = slabData;
 
@@ -72,12 +75,12 @@ export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string
         if (!slab.inventoryProductId) {
           throw new AppError(`Slab with id ${id} does not have an associated inventory product`, 400);
         }
-        const inventryProductData: any = await models.InventoryProduct.findByPk(slab.inventoryProductId, { attributes: ['siplId'], transaction })
+        const inventryProductData: any = await models.InventoryProduct.findByPk(slab.inventoryProductId, { attributes: ['siplId'], transaction });
 
         const sipl: any = await models.SIPL.findByPk(inventryProductData.dataValues.siplId, {
           attributes: ['inventoryReceived', 'status'],
           transaction
-        })
+        });
 
         if (isSIPLLocked(sipl)) {
           throw new AppError(`Slab with this ${id} Slab is already received or canceled.`, 400);
@@ -87,10 +90,11 @@ export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string
           { binId },
           {
             where: { id: slab.inventoryProductId },
-            transaction
+            transaction,
+            individualHooks: true
           }
         );
-        affectedRows += updatedInventoryProduct
+        affectedRows += updatedInventoryProduct;
       }
 
       // Update slab fields (excluding binId)
@@ -99,12 +103,8 @@ export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string
       affectedRows += (updatedCount);
     }
 
-    await transaction.commit(); // Commit transaction if everything succeeds
     return affectedRows;
-  } catch (error) {
-    await transaction.rollback(); // Rollback transaction on error
-    throw error; // Ensure the error is propagated
-  }
+  });
 };
 
 /**
@@ -198,9 +198,7 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
 export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLength: number; receivingWidth: number; slabNumber?: number }>, userId?: number, clientId?: number) => {
   const pieces = slabsData.length;
 
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.SLAB_SPLIT, async ({ transaction }) => {
     // Get the original slab with its inventory product
     const originalSlab: any = await models.Slab.findByPk(slabId, {
       include: [
@@ -253,12 +251,12 @@ export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLeng
     // Mark the original slab and inventory product as broken
     await scoped(models.Slab).update(
       { isBroken: true, updatedBy: userId },
-      { where: { id: slabId }, transaction }
+      { where: { id: slabId }, transaction, individualHooks: true }
     );
 
     await scoped(models.InventoryProduct).update(
       { status: INVENTORY_ITEM_STATUS.BROKEN },
-      { where: { id: inventoryProduct.id }, transaction }
+      { where: { id: inventoryProduct.id }, transaction, individualHooks: true }
     );
 
     // Get the SIPL to get purchaseOrderId if available
@@ -267,7 +265,7 @@ export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLeng
     const siplId = originalSlab.siplId || null;
 
     // Get selling price from product
-    const product: any = await productRepository.getProductByIdSimple(originalSlab.productId);
+    const product: any = await productRepository.getProductByIdSimple(originalSlab.productId, transaction);
     const sellingPrice = product?.singleUnitPrice;
 
     // Construct base combined number hierarchically
@@ -290,7 +288,7 @@ export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLeng
 
     const newInventoryProducts = await scoped(models.InventoryProduct).bulkCreate(
       newInventoryProductsData,
-      { transaction }
+      { transaction, individualHooks: true }
     );
 
     // Get the last serial number for the SIPL
@@ -348,7 +346,7 @@ export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLeng
 
       await scoped(models.InventoryProduct).update(
         { assetValue },
-        { where: { id: invProd.id }, transaction }
+        { where: { id: invProd.id }, transaction, individualHooks: true }
       );
 
       createdSlabs[i].inventoryProduct = invProd;
@@ -367,8 +365,6 @@ export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLeng
       transaction
     );
 
-    await transaction.commit();
-
     return {
       originalSlab: {
         id: originalSlab.id,
@@ -376,10 +372,7 @@ export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLeng
       },
       newSlabs: createdSlabs,
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 /**
@@ -464,9 +457,7 @@ function validateSplitSlabs(originalSlab: any, slabsData: Array<{ receivingLengt
 }
 
 export const deleteSlab = async (slabId: number) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.SLAB_DELETE, async ({ transaction }) => {
     const slab: any = await models.Slab.findByPk(slabId, {
       include: [
         { model: models.SIPL, as: 'sipl' },
@@ -502,31 +493,31 @@ export const deleteSlab = async (slabId: number) => {
 
       await models.InventoryProductImage.destroy({
         where: { inventoryProductId },
-        transaction
+        transaction,
+        individualHooks: true
       });
     }
 
     await scoped(models.SlabRemeasurement).destroy({
       where: { slabId },
-      transaction
+      transaction,
+      individualHooks: true
     });
 
     await scoped(models.Slab).destroy({
       where: { id: slabId },
-      transaction
+      transaction,
+      individualHooks: true
     });
 
     if (inventoryProductId) {
       await scoped(models.InventoryProduct).destroy({
         where: { id: inventoryProductId },
-        transaction
+        transaction,
+        individualHooks: true
       });
     }
 
-    await transaction.commit();
     return { success: true, message: "Slab deleted successfully" };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

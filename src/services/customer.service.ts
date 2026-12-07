@@ -26,11 +26,12 @@ import * as XLSX from "xlsx";
 import { sumDecimal } from "../helper";
 import { decimalSubtract } from "../helper/decimal";
 import { customerBulkUploadSchema } from "../validators/customer.validator";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Service function to create a customer.
 export const registerCustomer = async (customerData: any, addresses: any[], clientId: number) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.CUSTOMER_CREATE, async ({ transaction }) => {
     if (!customerData.name || !customerData.email) {
       throw new AppError("Name and Email are required fields.", 400);
     }
@@ -71,24 +72,16 @@ export const registerCustomer = async (customerData: any, addresses: any[], clie
       await s3FileRepository.markS3FilePermanent(customerData.imageFileId, transaction);
     }
 
-    transaction.commit();
     return { customer: newCustomer, addresses: newAddresses, ledgerAccount };
-  } catch (error: any) {
-    transaction.rollback();
-    if (error instanceof AppError) throw error;
-    if (error.name === 'SequelizeUniqueConstraintError' || error.original?.code === 'ER_DUP_ENTRY') {
-      throw new AppError(`A customer with primary phone number "${customerData.primaryPhoneNumber || ''}" already exists.`, 400);
-    }
-    throw error;
-  }
+  });
 };
 
 // Update customer
 export const updateCustomer = async (id: number, data: any) => {
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.CUSTOMER_UPDATE, async ({ transaction }) => {
     const { addresses, ...customerData } = data;
 
-    const currentCustomer: any = await models.Customer.findByPk(id);
+    const currentCustomer: any = await models.Customer.findByPk(id, { transaction });
     if (!currentCustomer) throw new AppError("Customer not found", 404);
 
     if (customerData.primaryPhoneNumber && customerData.primaryPhoneNumber !== currentCustomer.primaryPhoneNumber) {
@@ -97,14 +90,15 @@ export const updateCustomer = async (id: number, data: any) => {
           clientId: currentCustomer.clientId,
           primaryPhoneNumber: customerData.primaryPhoneNumber,
           id: { [Op.ne]: id }
-        }
+        },
+        transaction,
       });
       if (existingCustomer) {
         throw new AppError(`A customer with primary phone number "${customerData.primaryPhoneNumber}" already exists.`, 400);
       }
     }
 
-    const updatedCustomer = await customerRepository.updateCustomerById(id, customerData);
+    const updatedCustomer = await customerRepository.updateCustomerById(id, customerData, transaction);
     if (!updatedCustomer) throw new AppError("Customer update failed", 400);
 
     if (Array.isArray(addresses) && addresses.length > 0) {
@@ -122,14 +116,14 @@ export const updateCustomer = async (id: number, data: any) => {
               contactName: addr.contactName || null,
               contactEmail: addr.contactEmail || addr.email || null,
               contactNumber: addr.contactNumber || addr.number || null,
-            });
+            }, transaction);
           } else {
             await customerAddressRepository.createCustomerAddress({
               ...addr,
               addressType,
               customerId: id,
               clientId: (updatedCustomer as any).clientId,
-            });
+            }, transaction);
           }
         }
       }
@@ -137,17 +131,11 @@ export const updateCustomer = async (id: number, data: any) => {
 
     // If a new S3 file was attached, mark it permanent (isTemp → false)
     if (data.imageFileId) {
-      await s3FileRepository.markS3FilePermanent(data.imageFileId);
+      await s3FileRepository.markS3FilePermanent(data.imageFileId, transaction);
     }
 
     return updatedCustomer;
-  } catch (error: any) {
-    if (error instanceof AppError) throw error;
-    if (error.name === 'SequelizeUniqueConstraintError' || error.original?.code === 'ER_DUP_ENTRY') {
-      throw new AppError(`A customer with primary phone number "${data.primaryPhoneNumber || ''}" already exists.`, 400);
-    }
-    throw error;
-  }
+  });
 };
 
 // Get all customers with pagination.

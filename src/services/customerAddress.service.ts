@@ -1,8 +1,9 @@
 import { Transaction } from "sequelize";
-import { sequelize } from "../config/database";
 import { CUSTOMER_ADDRESS_TYPES } from "../constants/tableTypes";
 import { AppError } from "../helper/appError";
 import * as customerAddressRepository from "../repositories/customerAddress.repository";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const createCustomerAddress = async (data: any, transaction?: Transaction) => {
   const execute = async (t: Transaction) => {
@@ -15,7 +16,7 @@ export const createCustomerAddress = async (data: any, transaction?: Transaction
   if (transaction) {
     return await execute(transaction);
   }
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.CUSTOMER_ADDRESS_CREATE, async ({ transaction: t }) => {
     return await execute(t);
   });
 };
@@ -71,7 +72,7 @@ export const updateCustomerAddress = async (id: number, data: any, transaction?:
   if (transaction) {
     return await execute(transaction);
   }
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.CUSTOMER_ADDRESS_UPDATE, async ({ transaction: t }) => {
     return await execute(t);
   });
 };
@@ -81,5 +82,10 @@ export const deleteCustomerAddress = async (id: number, transaction?: Transactio
   if (!address) {
     throw new AppError("Customer address not found", 404);
   }
-  return await customerAddressRepository.deleteCustomerAddress(id, transaction);
+  if (transaction) {
+    return await customerAddressRepository.deleteCustomerAddress(id, transaction);
+  }
+  return await withAuditEvent(AUDIT_EVENTS.CUSTOMER_ADDRESS_DELETE, async ({ transaction: t }) => {
+    return await customerAddressRepository.deleteCustomerAddress(id, t);
+  });
 };

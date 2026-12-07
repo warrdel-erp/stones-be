@@ -3,6 +3,8 @@ import { AppError } from "../helper/appError";
 import * as guestSelectionRepository from "../repositories/guestSelection.repository";
 import { INVENTORY_ITEM_STATUS } from "../constants";
 import { generateSignedGetUrl } from "./s3File.service";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 const extractActualQrCode = (rawQr: string): string => {
   if (!rawQr) return "";
@@ -194,8 +196,7 @@ export const submitGuestSelection = async (data: {
     throw new AppError("No valid products or inventory items found to submit", 400);
   }
 
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.GUEST_SELECTION_CREATE, async ({ transaction }) => {
     const selection = await guestSelectionRepository.createGuestSelection(
       {
         clientId: client.id,
@@ -208,12 +209,8 @@ export const submitGuestSelection = async (data: {
       transaction
     );
 
-    await transaction.commit();
     return selection;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const getGuestSelections = async (
@@ -251,11 +248,13 @@ export const getGuestSelectionById = async (id: number, clientId: number) => {
 };
 
 export const deleteGuestSelection = async (id: number, clientId: number) => {
-  const deleted = await guestSelectionRepository.deleteGuestSelection(id, clientId);
-  if (!deleted) {
-    throw new AppError("Guest Selection not found or already deleted", 404);
-  }
-  return deleted;
+  return await withAuditEvent(AUDIT_EVENTS.GUEST_SELECTION_DELETE, async ({ transaction }) => {
+    const deleted = await guestSelectionRepository.deleteGuestSelection(id, clientId, transaction);
+    if (!deleted) {
+      throw new AppError("Guest Selection not found or already deleted", 404);
+    }
+    return deleted;
+  });
 };
 
 export const updateGuestSelectionStatus = async (
@@ -263,9 +262,11 @@ export const updateGuestSelectionStatus = async (
   clientId: number,
   status: "pending" | "reviewed" | "converted" | "cancelled"
 ) => {
-  const updated = await guestSelectionRepository.updateGuestSelectionStatus(id, clientId, status);
-  if (!updated) {
-    throw new AppError("Guest Selection not found or status unchanged", 404);
-  }
-  return updated;
+  return await withAuditEvent(AUDIT_EVENTS.GUEST_SELECTION_STATUS_UPDATE, async ({ transaction }) => {
+    const updated = await guestSelectionRepository.updateGuestSelectionStatus(id, clientId, status, transaction);
+    if (!updated) {
+      throw new AppError("Guest Selection not found or status unchanged", 404);
+    }
+    return updated;
+  });
 };

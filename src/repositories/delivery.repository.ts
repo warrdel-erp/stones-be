@@ -170,7 +170,8 @@ export const updateDeliveryStatus = async (deliveryIds: number[], status: string
         { status },
         {
             where: { id: { [Op.in]: deliveryIds } },
-            transaction
+            transaction,
+            individualHooks: true,
         }
     );
 };

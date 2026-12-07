@@ -157,7 +157,7 @@ export const createQuotation = async (
 
     await scoped(models.OpportunityQuotationInventoryProduct).bulkCreate(
       itemsToCreate,
-      { transaction }
+      { transaction, individualHooks: true }
     );
   }
 
@@ -184,12 +184,13 @@ export const updateQuotation = async (
 ) => {
   await scoped(models.OpportunityQuotation).update(
     quotationData,
-    { where: { id: quotationId, clientId }, transaction }
+    { where: { id: quotationId, clientId }, transaction, individualHooks: true }
   );
 
   await scoped(models.OpportunityQuotationInventoryProduct).destroy({
     where: { quotationId, clientId },
     transaction,
+    individualHooks: true,
   });
 
   if (inventoryItemsData && inventoryItemsData.length > 0) {
@@ -204,7 +205,7 @@ export const updateQuotation = async (
 
     await scoped(models.OpportunityQuotationInventoryProduct).bulkCreate(
       itemsToCreate,
-      { transaction }
+      { transaction, individualHooks: true }
     );
   }
 

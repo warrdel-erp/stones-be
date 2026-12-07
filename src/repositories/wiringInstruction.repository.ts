@@ -16,6 +16,7 @@ export const updateWiringInstruction = async (id: number, data: any, transaction
   return await scoped(models.WiringInstruction).update(data, {
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -26,6 +27,7 @@ export const deleteWiringInstruction = async (id: number, transaction?: Transact
   return await scoped(models.WiringInstruction).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -48,9 +50,10 @@ export const getAllWiringInstructions = async (page: number, limit: number, filt
 /**
  * Find wiring instruction by ID
  */
-export const findWiringInstructionById = async (id: number) => {
+export const findWiringInstructionById = async (id: number, transaction?: Transaction) => {
   return await scoped(models.WiringInstruction).findOne({
     where: { id },
+    transaction,
   });
 };
 

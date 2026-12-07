@@ -156,7 +156,7 @@ export const createGuestSelection = async (
       };
     });
 
-    await models.GuestSelectionItem.bulkCreate(items, { transaction });
+    await models.GuestSelectionItem.bulkCreate(items, { transaction, individualHooks: true });
   }
 
   return selection;
@@ -282,6 +282,7 @@ export const deleteGuestSelection = async (id: number, clientId: number, transac
   return await scoped(models.GuestSelection).destroy({
     where: { id, clientId },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -291,11 +292,12 @@ export const deleteGuestSelection = async (id: number, clientId: number, transac
 export const updateGuestSelectionStatus = async (
   id: number,
   clientId: number,
-  status: "pending" | "reviewed" | "converted" | "cancelled"
+  status: "pending" | "reviewed" | "converted" | "cancelled",
+  transaction?: Transaction
 ) => {
   const [updatedCount] = await scoped(models.GuestSelection).update(
     { status },
-    { where: { id, clientId } }
+    { where: { id, clientId }, transaction, individualHooks: true }
   );
   return updatedCount > 0;
 };

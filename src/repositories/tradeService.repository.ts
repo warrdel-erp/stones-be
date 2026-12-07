@@ -22,14 +22,15 @@ export async function findTradeServices(filters: any = {}) {
     });
 }
 
-export async function deleteTradeServiceById(id: number) {
-    return scoped(TradeService).destroy({ where: { id } });
+export async function deleteTradeServiceById(id: number, transaction?: Transaction) {
+    return scoped(TradeService).destroy({ where: { id }, transaction, individualHooks: true });
 }
 
 export async function updateTradeService(id: number, data: any, transaction?: Transaction) {
     const [affectedRows] = await scoped(TradeService).update(data, {
         where: { id },
         transaction,
+        individualHooks: true,
     });
     if (affectedRows === 0) {
         return null;

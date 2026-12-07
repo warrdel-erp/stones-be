@@ -9,6 +9,8 @@ import * as productRepository from "../repositories/product.repository";
 import * as inventoryProductRepository from "../repositories/inventoryProduct.repository";
 import * as siplRepository from "../repositories/sipl.repository";
 import { Transaction } from "sequelize";
+import { withAuditEvent } from "./audit.service";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -103,41 +105,43 @@ export const generateUploadUrl = async (
   const prefix = S3_KEY_PREFIX ? (S3_KEY_PREFIX.endsWith('/') ? S3_KEY_PREFIX : `${S3_KEY_PREFIX}/`) : "";
   const s3Key = `${prefix}${baseKey}`;
 
-  // Create the pending DB record before issuing the URL
-  const s3File = await s3FileRepo.createS3File({
-    uuid,
-    s3Key,
-    s3Bucket: S3_BUCKET,
-    entityType: entityType || null,
-    entityId: entityId || null,
-    companyId: companyId || null,
-    clientId: user.clientId,
-    originalName,
-    mimeType,
-    size,
-    isTemp,
-    uploadedById: user.accountId,
-  });
+  return await withAuditEvent(AUDIT_EVENTS.S3_FILE_GENERATE_URL, async ({ transaction }) => {
+    // Create the pending DB record before issuing the URL
+    const s3File = await s3FileRepo.createS3File({
+      uuid,
+      s3Key,
+      s3Bucket: S3_BUCKET,
+      entityType: entityType || null,
+      entityId: entityId || null,
+      companyId: companyId || null,
+      clientId: user.clientId,
+      originalName,
+      mimeType,
+      size,
+      isTemp,
+      uploadedById: user.accountId,
+    }, transaction);
 
-  // Generate pre-signed PUT URL
-  const command = new PutObjectCommand({
-    Bucket: S3_BUCKET,
-    Key: s3Key,
-    ContentType: mimeType,
-    ContentLength: size,
-  });
+    // Generate pre-signed PUT URL
+    const command = new PutObjectCommand({
+      Bucket: S3_BUCKET,
+      Key: s3Key,
+      ContentType: mimeType,
+      ContentLength: size,
+    });
 
-  const uploadUrl = await getSignedUrl(s3Client, command, {
-    expiresIn: SIGNED_URL_EXPIRES_IN,
-  });
+    const uploadUrl = await getSignedUrl(s3Client, command, {
+      expiresIn: SIGNED_URL_EXPIRES_IN,
+    });
 
-  return {
-    uploadUrl,
-    fileId: (s3File as any).id,
-    uuid,
-    s3Key,
-    expiresIn: SIGNED_URL_EXPIRES_IN,
-  };
+    return {
+      uploadUrl,
+      fileId: (s3File as any).id,
+      uuid,
+      s3Key,
+      expiresIn: SIGNED_URL_EXPIRES_IN,
+    };
+  });
 };
 
 /**
@@ -167,7 +171,7 @@ const validateFileForConfirmation = (s3File: any, clientId: number): void => {
  * Verifies that the file exists in S3 via HeadObject command.
  * Marks the DB record as FAILED if missing in S3.
  */
-const verifyS3FileExistence = async (fileId: number, s3Bucket: string, s3Key: string): Promise<void> => {
+const verifyS3FileExistence = async (fileId: number, s3Bucket: string, s3Key: string, transaction?: Transaction): Promise<void> => {
   try {
     const headCommand = new HeadObjectCommand({
       Bucket: s3Bucket,
@@ -176,7 +180,7 @@ const verifyS3FileExistence = async (fileId: number, s3Bucket: string, s3Key: st
     await s3Client.send(headCommand);
   } catch (err: any) {
     // Mark as failed if the file is not found in S3
-    await s3FileRepo.updateS3FileStatus(fileId, FILE_UPLOAD_STATUS.FAILED);
+    await s3FileRepo.updateS3FileStatus(fileId, FILE_UPLOAD_STATUS.FAILED, transaction);
     throw new AppError(
       "File not found in S3. Please re-upload the file before confirming.",
       400
@@ -187,18 +191,18 @@ const verifyS3FileExistence = async (fileId: number, s3Bucket: string, s3Key: st
 /**
  * Handles entity-specific linking for Inventory Product files.
  */
-const handleInventoryProductConfirmation = async (fileId: number, entityId: number): Promise<void> => {
+const handleInventoryProductConfirmation = async (fileId: number, entityId: number, transaction?: Transaction): Promise<void> => {
   try {
-    const images = await inventoryProductRepository.getInventoryProductImagesByInventoryProductId(entityId);
+    const images = await inventoryProductRepository.getInventoryProductImagesByInventoryProductId(entityId, transaction);
     const exists = images.some((img: any) => img.s3FileId === fileId);
 
     if (!exists) {
       const count = images.length;
       const isPrimary = count === 0;
-      await inventoryProductRepository.createInventoryProductImage(entityId, fileId, isPrimary);
+      await inventoryProductRepository.createInventoryProductImage(entityId, fileId, isPrimary, transaction);
     }
     // Mark file as permanent since it's now linked to an inventory product
-    await s3FileRepo.markS3FilePermanent(fileId);
+    await s3FileRepo.markS3FilePermanent(fileId, transaction);
   } catch (error) {
     console.error("Failed to link inventory product image upon S3 confirmation:", error);
   }
@@ -207,18 +211,18 @@ const handleInventoryProductConfirmation = async (fileId: number, entityId: numb
 /**
  * Handles entity-specific linking for Product files.
  */
-const handleProductConfirmation = async (fileId: number, entityId: number): Promise<void> => {
+const handleProductConfirmation = async (fileId: number, entityId: number, transaction?: Transaction): Promise<void> => {
   try {
-    const images = await productRepository.getProductImagesByProductId(entityId);
+    const images = await productRepository.getProductImagesByProductId(entityId, transaction);
     const exists = images.some((img: any) => img.s3FileId === fileId);
 
     if (!exists) {
       const count = images.length;
       const isPrimary = count === 0;
-      await productRepository.createProductImage(entityId, fileId, isPrimary);
+      await productRepository.createProductImage(entityId, fileId, isPrimary, transaction);
     }
     // Mark file as permanent since it's now linked to a product
-    await s3FileRepo.markS3FilePermanent(fileId);
+    await s3FileRepo.markS3FilePermanent(fileId, transaction);
   } catch (error) {
     console.error("Failed to link product image upon S3 confirmation:", error);
   }
@@ -227,11 +231,11 @@ const handleProductConfirmation = async (fileId: number, entityId: number): Prom
 /**
  * Handles entity-specific linking for SIPL document files (PDF / images).
  */
-const handleSiplConfirmation = async (fileId: number, entityId: number): Promise<void> => {
+const handleSiplConfirmation = async (fileId: number, entityId: number, transaction?: Transaction): Promise<void> => {
   try {
-    await siplRepository.updateSiplS3FileId(entityId, fileId);
+    await siplRepository.updateSiplS3FileId(entityId, fileId, transaction);
     // Mark file as permanent since it's now linked to a SIPL
-    await s3FileRepo.markS3FilePermanent(fileId);
+    await s3FileRepo.markS3FilePermanent(fileId, transaction);
   } catch (error) {
     console.error("Failed to update SIPL s3FileId upon S3 confirmation:", error);
   }
@@ -242,7 +246,7 @@ const handleSiplConfirmation = async (fileId: number, entityId: number): Promise
  * To add confirmation logic for new entity types (e.g., CUSTOMER, SALES_ORDER),
  * define a handler function and register it here.
  */
-type EntityConfirmationHandler = (fileId: number, entityId: number) => Promise<void>;
+type EntityConfirmationHandler = (fileId: number, entityId: number, transaction?: Transaction) => Promise<void>;
 
 const ENTITY_CONFIRMATION_HANDLERS: Record<string, EntityConfirmationHandler> = {
   [FILE_UPLOAD_ENTITY_TYPE.INVENTORY_PRODUCT]: handleInventoryProductConfirmation,
@@ -253,7 +257,7 @@ const ENTITY_CONFIRMATION_HANDLERS: Record<string, EntityConfirmationHandler> = 
 /**
  * Dispatches entity-specific post-confirmation hooks based on s3File entityType.
  */
-const handleEntityConfirmation = async (s3FileRecord: any): Promise<void> => {
+const handleEntityConfirmation = async (s3FileRecord: any, transaction?: Transaction): Promise<void> => {
   const { entityType, entityId, id: fileId } = s3FileRecord;
 
   if (!entityType || !entityId) {
@@ -262,7 +266,7 @@ const handleEntityConfirmation = async (s3FileRecord: any): Promise<void> => {
 
   const handler = ENTITY_CONFIRMATION_HANDLERS[entityType];
   if (handler) {
-    await handler(fileId, entityId);
+    await handler(fileId, entityId, transaction);
   }
 };
 
@@ -276,20 +280,22 @@ const handleEntityConfirmation = async (s3FileRecord: any): Promise<void> => {
  * @returns Updated S3File record
  */
 export const confirmUpload = async (fileId: number, clientId: number) => {
-  const s3File = await s3FileRepo.findS3FileById(fileId);
+  return await withAuditEvent(AUDIT_EVENTS.S3_FILE_CONFIRM, async ({ transaction }) => {
+    const s3File = await s3FileRepo.findS3FileById(fileId, transaction);
 
-  validateFileForConfirmation(s3File, clientId);
+    validateFileForConfirmation(s3File, clientId);
 
-  const s3FileRecord = s3File as any;
-  await verifyS3FileExistence(fileId, s3FileRecord.s3Bucket, s3FileRecord.s3Key);
+    const s3FileRecord = s3File as any;
+    await verifyS3FileExistence(fileId, s3FileRecord.s3Bucket, s3FileRecord.s3Key, transaction);
 
-  // Mark as active
-  const updated = await s3FileRepo.updateS3FileStatus(fileId, FILE_UPLOAD_STATUS.ACTIVE);
+    // Mark as active
+    const updated = await s3FileRepo.updateS3FileStatus(fileId, FILE_UPLOAD_STATUS.ACTIVE, transaction);
 
-  // Dispatch entity-specific confirmation hooks
-  await handleEntityConfirmation(updated as any);
+    // Dispatch entity-specific confirmation hooks
+    await handleEntityConfirmation(updated as any, transaction);
 
-  return updated;
+    return updated;
+  });
 };
 
 /**

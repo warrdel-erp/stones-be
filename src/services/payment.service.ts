@@ -14,6 +14,8 @@ import * as models from "../models";
 import { Transaction } from "sequelize";
 import _ from "lodash";
 import { decimalAdd, decimalSubtract, decimalGreaterThan } from "../helper/decimal";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Customer payments guard:
@@ -166,9 +168,7 @@ export const processPayment = async (paymentData: any, billsData: any[], locatio
 
   const creditDebitNoteAmount = paymentData.amount - totalPaymentBillsAmount;
   // Begin transaction
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PAYMENT_CREATE, async ({ transaction }) => {
     // Step 1: Create Payment
     const payment: any = await paymentRepository.createPayment({ ...paymentData, accountId: paymentData.account, status: PAYMENT_STATUS.COMPLETE }, transaction);
 
@@ -197,13 +197,8 @@ export const processPayment = async (paymentData: any, billsData: any[], locatio
     // Step 4: Insert Payment Bills
     const paymentBillsRes = await paymentBillsRepository.createPaymentBills(paymentBills, transaction);
 
-    // Commit transaction
-    await transaction.commit();
     return { payment, bills: paymentBillsRes, creditDebitNote };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Get all payments

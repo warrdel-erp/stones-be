@@ -11,6 +11,8 @@ import * as siplService from "./sipl.service";
 import _ from "lodash";
 import { INVENTORY_ITEM_STATUS } from "../constants";
 import * as decimal from "../helper/decimal";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const createCreditDebitNote = async (
     creditDebitNoteData: CreateCreditDebitNoteInput & { clientId: number },
@@ -35,11 +37,9 @@ export const createCreditDebitNote = async (
 };
 
 export const createAndSettleSiplCreditNote = async (creditDebitNoteData: CreateCreditDebitNoteInput & { clientId: number }) => {
-    const transaction = await sequelize.transaction();
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.CREDIT_DEBIT_NOTE_CREATE, async ({ transaction }) => {
         // 1. Create Note
         const creditDebitNote: any = await createCreditDebitNote(creditDebitNoteData, transaction);
-        console.log("DEBUG: creditDebitNote returned from createCreditDebitNote:", creditDebitNote ? creditDebitNote.id : null);
 
         // 2. Settle the note with the given SIPL
         await _settleCreditDebitNoteInternal(
@@ -51,12 +51,8 @@ export const createAndSettleSiplCreditNote = async (creditDebitNoteData: CreateC
             transaction
         );
 
-        await transaction.commit();
-        return await creditDebitNoteRepository.getCreditDebitNoteById(creditDebitNote.id);
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+        return await creditDebitNoteRepository.getCreditDebitNoteById(creditDebitNote.id, transaction);
+    });
 };
 
 export const settleCreditDebitNote = async (
@@ -66,8 +62,7 @@ export const settleCreditDebitNote = async (
     amount: number,
     clientId: number
 ) => {
-    const transaction = await sequelize.transaction();
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.CREDIT_DEBIT_NOTE_SETTLE, async ({ transaction }) => {
         const creditDebitNote: any = await creditDebitNoteRepository.getCreditDebitNoteById(creditDebitNoteId, transaction);
         if (!creditDebitNote) throw new AppError("Credit/Debit Note not found", 404);
 
@@ -79,12 +74,8 @@ export const settleCreditDebitNote = async (
             clientId,
             transaction
         );
-        await transaction.commit();
         return settlement;
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
 
 const _settleCreditDebitNoteInternal = async (
@@ -220,7 +211,9 @@ export const updateCreditDebitNote = async (id: number, updateData: UpdateCredit
         throw new AppError("You don't have permission to update this credit/debit note", 403);
     }
 
-    const updatedNote = await creditDebitNoteRepository.updateCreditDebitNote(id, updateData);
-    return updatedNote;
+    return await withAuditEvent(AUDIT_EVENTS.CREDIT_DEBIT_NOTE_UPDATE, async ({ transaction }) => {
+        const updatedNote = await creditDebitNoteRepository.updateCreditDebitNote(id, updateData, transaction);
+        return updatedNote;
+    });
 };
 

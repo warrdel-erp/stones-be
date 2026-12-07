@@ -13,33 +13,37 @@ import { productSchema } from "../validators/product.validator";
 import * as models from "../models";
 import * as s3FileService from "./s3File.service";
 import { generateSignedGetUrl } from "./s3File.service";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Create a new product.
 export const addProduct = async (productData: any, userId: number, clientId: number) => {
-  // Get ledger account for finished goods.
-  const ledgerAccountForFinishedGoods: any = await ledgerAccountRepository.getLedgerAccountByFilter({
-    key: DEFAULT_LEDGER_ACCOUNT_KEYS.FINISHED_GOODS,
-    clientId,
-  });
+  return await withAuditEvent(AUDIT_EVENTS.PRODUCT_CREATE, async ({ transaction }) => {
+    // Get ledger account for finished goods.
+    const ledgerAccountForFinishedGoods: any = await ledgerAccountRepository.getLedgerAccountByFilter({
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.FINISHED_GOODS,
+      clientId,
+    });
 
-  const ledgerAccountForCogs: any = await ledgerAccountRepository.getLedgerAccountByFilter({
-    key: DEFAULT_LEDGER_ACCOUNT_KEYS.COGS,
-    clientId,
-  });
+    const ledgerAccountForCogs: any = await ledgerAccountRepository.getLedgerAccountByFilter({
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.COGS,
+      clientId,
+    });
 
-  const incomeAccount: any = await ledgerAccountRepository.getLedgerAccountByFilter({
-    key: DEFAULT_LEDGER_ACCOUNT_KEYS.GOODS_SOLD,
-    clientId,
-  });
+    const incomeAccount: any = await ledgerAccountRepository.getLedgerAccountByFilter({
+      key: DEFAULT_LEDGER_ACCOUNT_KEYS.GOODS_SOLD,
+      clientId,
+    });
 
-  // Append created by and updated by as userId
-  return await productRepository.createProduct({
-    ...productData,
-    createdBy: userId,
-    updatedBy: userId,
-    inventoryLinkAccountId: ledgerAccountForFinishedGoods.id,
-    incomeAccountId: incomeAccount.id,
-    costOfGoodsAccountId: ledgerAccountForCogs.id,
+    // Append created by and updated by as userId
+    return await productRepository.createProduct({
+      ...productData,
+      createdBy: userId,
+      updatedBy: userId,
+      inventoryLinkAccountId: ledgerAccountForFinishedGoods.id,
+      incomeAccountId: incomeAccount.id,
+      costOfGoodsAccountId: ledgerAccountForCogs.id,
+    }, transaction);
   });
 };
 
@@ -109,11 +113,11 @@ export const fetchProductsDataByTabs = async (tab: string, productId: number) =>
 
 // Update product details
 export const modifyProduct = async (productId: number, updateData: any, userId: number) => {
-  // update product
-  const updatedProduct = productRepository.updateProduct(productId, updateData, userId);
-
-  if (!updatedProduct) throw new AppError("User not found or update failed", 400);
-  return updatedProduct;
+  return await withAuditEvent(AUDIT_EVENTS.PRODUCT_UPDATE, async ({ transaction }) => {
+    const updatedProduct = await productRepository.updateProduct(productId, updateData, userId, transaction);
+    if (!updatedProduct) throw new AppError("Product not found or update failed", 400);
+    return updatedProduct;
+  });
 };
 
 // Get product by id
@@ -160,21 +164,22 @@ export const fetchProductsWithEmptyBinInventory = async (page: number, limit: nu
 };
 
 export const addProductImage = async (productId: number, s3FileId: number) => {
-  const product = await productRepository.getProductByIdSimple(productId);
-  if (!product) {
-    throw new AppError("Product not found", 404);
-  }
+  return await withAuditEvent(AUDIT_EVENTS.PRODUCT_IMAGE_ADD, async ({ transaction }) => {
+    const product = await productRepository.getProductByIdSimple(productId, transaction);
+    if (!product) {
+      throw new AppError("Product not found", 404);
+    }
 
-  const count = await productRepository.getProductImageCount(productId);
-  const isPrimary = count === 0;
+    const count = await productRepository.getProductImageCount(productId, transaction);
+    const isPrimary = count === 0;
 
-  const image = await productRepository.createProductImage(productId, s3FileId, isPrimary);
-  return image;
+    const image = await productRepository.createProductImage(productId, s3FileId, isPrimary, transaction);
+    return image;
+  });
 };
 
 export const deleteProductImage = async (imageId: number) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PRODUCT_IMAGE_DELETE, async ({ transaction }) => {
     const imageLink = await productRepository.findProductImageById(imageId, transaction);
 
     if (!imageLink) {
@@ -198,12 +203,8 @@ export const deleteProductImage = async (imageId: number) => {
       await s3FileService.deleteS3File(s3FileId, transaction);
     }
 
-    await transaction.commit();
     return { message: "Image deleted successfully" };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const getProductImages = async (productId: number) => {
@@ -223,20 +224,15 @@ export const getProductImages = async (productId: number) => {
 };
 
 export const setPrimaryProductImage = async (productId: number, imageId: number) => {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PRODUCT_IMAGE_SET_PRIMARY, async ({ transaction }) => {
     const image = await productRepository.findProductImageById(imageId, transaction);
     if (!image || (image as any).productId !== productId) {
       throw new AppError("Image not found for this product", 404);
     }
     await productRepository.clearProductPrimaryImages(productId, transaction);
     await productRepository.setProductImagePrimary(imageId, transaction);
-    await transaction.commit();
     return { message: "Primary image set successfully" };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 export const fetchProductInventorySummary = async (

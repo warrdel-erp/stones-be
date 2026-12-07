@@ -37,9 +37,9 @@ export const getUserByPhone = async (phone: string) => {
 };
 
 // Adds a location to a user by inserting a record into the user_locations table.
-export const addUserLocation = async (userId: number, locationId: number) => {
-  const user = await models.User.findByPk(userId);
-  const location = await models.Location.findByPk(locationId);
+export const addUserLocation = async (userId: number, locationId: number, transaction?: Transaction) => {
+  const user = await models.User.findByPk(userId, { transaction });
+  const location = await models.Location.findByPk(locationId, { transaction });
 
   if (!user || !location) {
     return null; // Handle in service layer
@@ -48,15 +48,15 @@ export const addUserLocation = async (userId: number, locationId: number) => {
   await sequelize.models.user_locations.create({
     userId: userId,
     locationId: locationId,
-  });
+  }, { transaction });
 
   // await User.add; // Sequelize auto-generated method
   return { userId, locationId };
 };
 // Adds a location to a user by inserting a record into the user_locations table.
-export const removeUserLocation = async (userId: number, locationId: number) => {
-  const user = await models.User.findByPk(userId);
-  const location = await models.Location.findByPk(locationId);
+export const removeUserLocation = async (userId: number, locationId: number, transaction?: Transaction) => {
+  const user = await models.User.findByPk(userId, { transaction });
+  const location = await models.Location.findByPk(locationId, { transaction });
 
   if (!user || !location) {
     return null; // Handle in service layer
@@ -66,7 +66,9 @@ export const removeUserLocation = async (userId: number, locationId: number) => 
     where: {
       userId: userId,
       locationId: locationId,
-    }
+    },
+    transaction,
+    individualHooks: true,
   });
 
   // await User.add; // Sequelize auto-generated method
@@ -98,11 +100,11 @@ export const getAllUsers = async (page: number, limit: number, search?: string) 
 };
 
 // Update User
-export const updateUser = async (id: number, updateData: any) => {
-  const [updatedRows] = await scoped(models.User).update(updateData, { where: { id } });
+export const updateUser = async (id: number, updateData: any, transaction?: Transaction) => {
+  const [updatedRows] = await scoped(models.User).update(updateData, { where: { id }, transaction, individualHooks: true });
 
   if (!updatedRows) return null;
-  return await models.User.findByPk(id);
+  return await models.User.findByPk(id, { transaction });
 };
 
 // get User By userID
@@ -183,8 +185,15 @@ export const getUserLocations = async (id: number) => {
 };
 
 // update user's default location.
-export const updateUserDefaultLocation = async (userId: number, locationId: number) => {
-  return await scoped(models.User).update({ defaultLocationId: locationId }, { where: { id: userId } });
+export const updateUserDefaultLocation = async (
+  userId: number,
+  locationId: number,
+  options: any = {}
+) => {
+  return await scoped(models.User).update(
+    { defaultLocationId: locationId },
+    { where: { id: userId }, individualHooks: true, ...options }
+  );
 };
 
 // Check does user have access to given location
