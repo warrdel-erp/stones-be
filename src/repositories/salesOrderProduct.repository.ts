@@ -97,7 +97,7 @@ export const getTotalsOfSalesOrderProducts = (salesOrderProducts: any[], discoun
     receiving: { total: 0 },
     packagingList: { subTotal: 0, tax: 0, total: 0, discountAmount: 0, taxable: 0, inlineDiscountAmount: 0, productDiscountAmount: 0, lineDiscountAmount: 0 },
     loadingOrder: { subTotal: 0, tax: 0, total: 0, discountAmount: 0, taxable: 0, inlineDiscountAmount: 0, productDiscountAmount: 0, lineDiscountAmount: 0 },
-    final: { subTotal: 0, tax: 0, total: 0, discountAmount: 0, taxable: 0, inlineDiscountAmount: 0, productDiscountAmount: 0, lineDiscountAmount: 0 },
+    final: { subTotal: 0, tax: 0, total: 0, discountAmount: 0, taxable: 0, inlineDiscountAmount: 0, productDiscountAmount: 0, lineDiscountAmount: 0 ,taxPercentage:0},
     quantities: { receiving: 0, packagingList: 0, loadingOrder: 0, final: 0 }
   };
 
@@ -194,6 +194,7 @@ export const getTotalsOfSalesOrderProducts = (salesOrderProducts: any[], discoun
   calcs.loadingOrder.discountAmount = sumBucketDiscounts(loDiscountBuckets);
   calcs.final.discountAmount = sumBucketDiscounts(finalDiscountBuckets);
 
+
   // --- Calculate Taxes ---
   let soAmountAfterDiscount = decimals.decimalSubtractDP(decimals.decimalSubtractDP(calcs.soReceiving.subTotal, calcs.soReceiving.inlineDiscountAmount, 2), calcs.soReceiving.discountAmount, 2);
   calcs.soReceiving.taxable = soAmountAfterDiscount;
@@ -217,8 +218,20 @@ export const getTotalsOfSalesOrderProducts = (salesOrderProducts: any[], discoun
   calcs.loadingOrder.total = decimals.decimalAddDP(loAmountAfterDiscount, calcs.loadingOrder.tax, 2);
   calcs.final.total = decimals.decimalAddDP(finalAmountAfterDiscount, calcs.final.tax, 2);
 
-  // Fallback if no products had amounts
-  if (calcs.final.subTotal === 0 && calcs.final.total === 0) {
+  // Determine final quantities and final totals based on availability
+  if (calcs.loadingOrder.subTotal > 0) {
+    calcs.final = { ...calcs.loadingOrder ,taxPercentage};
+    calcs.quantities.final = calcs.quantities.loadingOrder;
+  } else if (calcs.packagingList.subTotal > 0) {
+    calcs.final = { ...calcs.packagingList ,taxPercentage};
+    calcs.quantities.final = calcs.quantities.packagingList;
+  } else {
+    calcs.final = { ...calcs.soReceiving,taxPercentage };
+    calcs.quantities.final = calcs.quantities.receiving;
+  }
+
+  // As per original code, if there is no SO amounts in LO/PL, final.total inherits receiving.total as fallback
+  if (calcs.loadingOrder.subTotal === 0 && calcs.packagingList.subTotal === 0 && calcs.soReceiving.subTotal === 0) {
     calcs.final.total = calcs.receiving.total;
   }
 
