@@ -1313,3 +1313,13 @@ questions---
 6. Change design also in create PL for PL.
 7. In Create PL it Is not showing tax on products.
 8. customer advances account
+
+---
+
+1. sidebar reset
+
+---
+
+question
+
+1. what should we show in fabricator inventory?
