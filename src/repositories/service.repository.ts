@@ -3,7 +3,7 @@ import * as models from "../models";
 import { scoped } from "../utils/scoped";
 
 export const createService = async (payload: any, transaction?: Transaction) => {
-    return await scoped(models.Service).create(payload, { transaction });
+    return await scoped(models.Service).create(payload, { transaction, hooks: true });
 };
 
 export const getAllServices = async (clientId: number) => {
@@ -29,18 +29,19 @@ export const getServiceById = async (id: number, clientId: number) => {
     });
 };
 
-export const updateService = async (id: number, data: any) => {
-    return await scoped(models.Service).update(data, { where: { id } });
+export const updateService = async (id: number, data: any, transaction?: Transaction) => {
+    return await scoped(models.Service).update(data, { where: { id }, transaction, individualHooks: true });
 };
 
-export const deleteService = async (id: number, clientId: number) => {
+export const deleteService = async (id: number, clientId: number, transaction?: Transaction) => {
     // Only allow delete if the service belongs to the client's category
     const service = await scoped(models.Service).findOne({
         where: { id },
-        include: [{ association: "serviceCategory", where: { clientId } }]
+        include: [{ association: "serviceCategory", where: { clientId } }],
+        transaction
     });
     if (!service) return 0;
-    return await scoped(models.Service).destroy({ where: { id } });
+    return await scoped(models.Service).destroy({ where: { id }, transaction, individualHooks: true });
 };
 
 export const getServiceOptions = async (clientId: number, type?: "purchase" | "sale") => {

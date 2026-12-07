@@ -4,16 +4,16 @@ import * as salesOrderProductRepository from "../repositories/salesOrderProduct.
 import { AppError } from "../helper/appError";
 import { sequelize } from "../config/database";
 import { PACKAGING_LIST_STAGES } from "../constants/tableTypes";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 //  Create or update multiple SalesOrderProduct entries.
 export const upsertPackagingListProducts = async (products: any[], packagingListId: number) => {
-  const upsertedProducts = [];
+  return await withAuditEvent(AUDIT_EVENTS.PACKAGING_LIST_PRODUCTS_UPSERT, async ({ transaction }) => {
+    const upsertedProducts = [];
 
-  const transaction = await sequelize.transaction();
-
-  try {
     // Create new product entry
-    const packagingList = (await packagingListRepository.getPackagingListByIdSimple(packagingListId))?.get({ plain: true });
+    const packagingList = (await packagingListRepository.getPackagingListByIdSimple(packagingListId, transaction))?.get({ plain: true });
 
     if (!packagingList) {
       throw new AppError("Invalid Packaging List Id", 400);
@@ -62,12 +62,8 @@ export const upsertPackagingListProducts = async (products: any[], packagingList
       }
     }
 
-    transaction.commit();
     return upsertedProducts;
-  } catch (error) {
-    transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Fetch all PackagingListProducts linked to a PackagingList

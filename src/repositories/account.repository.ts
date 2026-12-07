@@ -37,7 +37,7 @@ export const getAccountById = async (id: number) => {
 
 // Update account
 export const updateAccount = async (id: number, accountData: Partial<any>, transaction?: Transaction) => {
-    const account = await Account.findByPk(id);
+    const account = await Account.findByPk(id, { transaction });
     if (!account) return null;
     return await account.update(accountData, { transaction });
 };

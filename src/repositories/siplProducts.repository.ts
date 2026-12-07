@@ -39,8 +39,8 @@ export const findByProductIdAndSiplId = async (siplProductId: number, productId:
 };
 
 // Delete product by id
-export const deleteProductById = async (id: number) => {
-  return await scoped(models.SIPLProduct).destroy({ where: { id } });
+export const deleteProductById = async (id: number, transaction?: Transaction) => {
+  return await scoped(models.SIPLProduct).destroy({ where: { id }, transaction, individualHooks: true });
 };
 
 export const getTotalQuantityByPurchaseOrder = async (purchaseOrderId: number) => {

@@ -45,6 +45,8 @@ import {
 import { getPercentageValue, removeDuplicatesWithUnitPrice } from "../helper";
 import { Return, SalesOrderInvoice, LoadingOrder, PackagingList } from "../models";
 import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 import * as activityService from "../services/activity.service";
 import { scoped } from "../utils/scoped";
 import { createJournalEntriesForTradeServicesOfPackagingList } from "./journalEntry.service";
@@ -52,10 +54,7 @@ import * as ledgerAccountService from "./ledgerAccount.service";
 
 // Create new LO
 export const createPackagingList = async (data: any) => {
-  const transaction = await sequelize.transaction();
-
-  try {
-
+  return await withAuditEvent(AUDIT_EVENTS.PACKAGING_LIST_CREATE, async ({ transaction }) => {
     const { salesOrderId } = await salesOrderProductService.validateSalesOrderProducts(data.soProducts);
 
     const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, transaction);
@@ -136,12 +135,8 @@ export const createPackagingList = async (data: any) => {
     // Create internal note (if provided)
     const { internalNote, printableNote } = await createLONotes(data, packagingList, transaction);
 
-    transaction.commit();
     return { ...packagingList, products: updatedProducts, internalNote, printableNote };
-  } catch (error) {
-    transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Get all LO
@@ -516,14 +511,14 @@ export const getPackagingListsBySalesOrderId = async (salesOrderId: number) => {
 
 // Update Packaging List
 export const updatePackagingList = async (id: number, data: any) => {
-  return await packagingListRepository.updatePackagingList(id, data);
+  return await withAuditEvent(AUDIT_EVENTS.PACKAGING_LIST_UPDATE, async ({ transaction }) => {
+    return await packagingListRepository.updatePackagingList(id, data, transaction);
+  });
 };
 
 // Invoice Packaging List
 export const invoicePackagingList = async (id: number, clientId: number, locationId: number) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PACKAGING_LIST_INVOICE, async ({ transaction }) => {
     const packagingList: any = await packagingListService.getPackagingListById(Number(id));
 
     if (!packagingList) {
@@ -954,12 +949,8 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
     );
     // ---- End auto-settle ----
 
-    transaction.commit();
     return { packagingList, invoice, autoSettlements };
-  } catch (error) {
-    transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 /**
@@ -1303,11 +1294,8 @@ const performPackagingListCancelUpdates = async (id: number, transaction: Transa
 };
 
 // Cancel Packaging List
-// Cancel Packaging List
 export const cancelPackagingList = async (id: number) => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.PACKAGING_LIST_CANCEL, async ({ transaction }) => {
     // 1. Fetch simple packaging list
     const packagingList: any = await packagingListRepository.getPackagingListByIdSimple(id, transaction);
 
@@ -1336,10 +1324,6 @@ export const cancelPackagingList = async (id: number) => {
       transaction
     );
 
-    await transaction.commit();
     return { success: true, message: "Packaging List canceled successfully" };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 };

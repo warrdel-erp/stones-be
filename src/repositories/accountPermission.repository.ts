@@ -15,7 +15,7 @@ export const createAccountPermissions = async (
     permissions: { accountId: number; permission: string }[],
     transaction?: Transaction
 ) => {
-    return await scoped(models.AccountPermission).bulkCreate(permissions as any, { transaction });
+    return await scoped(models.AccountPermission).bulkCreate(permissions as any, { transaction, individualHooks: true });
 };
 
 // Delete All Permissions for Account
@@ -26,5 +26,6 @@ export const clearAccountPermissions = async (
     return await scoped(models.AccountPermission).destroy({
         where: { accountId },
         transaction,
+        individualHooks: true,
     });
 };

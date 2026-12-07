@@ -9,6 +9,8 @@ import { getNextSequenceNumber, getPreviewSequenceNumber } from "./sequence.serv
 import { GLOBAL_SCOPE_KEY } from "../constants/sequenceTypes";
 import * as sequenceRepo from "../repositories/modelSequence.repository";
 import { sequelize } from "../config/database";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const DOCUMENT_TYPE_LABELS: Record<DOCUMENT_NUMBERING_TYPE, string> = {
   [DOCUMENT_NUMBERING_TYPE.QUOTATION]: "Quotation",
@@ -232,7 +234,7 @@ export const updateDocumentNumberingConfig = async (
   documentType: DOCUMENT_NUMBERING_TYPE,
   data: UpdateDocumentNumberingInput
 ): Promise<DocumentNumberingItemResponse> => {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.DOCUMENT_NUMBERING_UPDATE, async ({ transaction: t }) => {
     const config = await getOrInitConfig(clientId, documentType, t);
     const currentYear = new Date().getFullYear();
 

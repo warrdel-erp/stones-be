@@ -9,15 +9,17 @@ export const createVendor = async (vendorData: any, transaction?: Transaction) =
 };
 
 // Update Vendor
-export const updateVendorById = async (id: number, data: any) => {
+export const updateVendorById = async (id: number, data: any, transaction?: Transaction) => {
   const [updatedCount] = await scoped(models.Vendor).update(data, {
     where: { id },
+    transaction,
+    individualHooks: true,
   });
 
   if (updatedCount === 0) return null;
 
   // If using MySQL, manually fetch updated data
-  const updatedVendor = await models.Vendor.findByPk(id);
+  const updatedVendor = await models.Vendor.findByPk(id, { transaction });
   return updatedVendor;
 };
 
@@ -55,9 +57,10 @@ export const getAllVendors = async (page: number, limit: number, filter?: any) =
 };
 
 // Find vendor by ID
-export const findVendorById = async (id: number) => {
+export const findVendorById = async (id: number, transaction?: Transaction) => {
   return await scoped(models.Vendor).findOne({
     where: { id },
+    transaction,
     include: [
       {
         model: models.Location,
@@ -143,7 +146,7 @@ export const findVendorsByPrimaryPhoneNumbers = async (clientId: number, phoneNu
 
 // Bulk create vendors for bulk upload - uses models directly with explicit clientId in data (no scoped)
 export const bulkCreateVendorsForBulkUpload = async (vendorsData: any[], transaction?: Transaction) => {
-  return models.Vendor.bulkCreate(vendorsData, { transaction, validate: true });
+  return models.Vendor.bulkCreate(vendorsData, { transaction, validate: true, individualHooks: true });
 };
 
 // Get vendor options for dropdowns/selects

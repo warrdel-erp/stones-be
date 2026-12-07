@@ -2,6 +2,8 @@ import * as binRepository from "../repositories/bin.repository";
 import * as models from "../models";
 import { AppError } from "../helper/appError";
 import { requestContext } from "../utils/requestContext";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export async function getBinsByLocation(locationId: number) {
   // Check if location exists
@@ -37,7 +39,9 @@ export async function create(payload: any, defaultLocationId: number) {
     warehouseId: warehouseData.id,
   };
 
-  return await binRepository.createBin(enrichedPayload);
+  return await withAuditEvent(AUDIT_EVENTS.BIN_CREATE, async ({ transaction }) => {
+    return await binRepository.createBin(enrichedPayload, { transaction });
+  });
 }
 
 export async function getAll() {
@@ -57,8 +61,11 @@ export async function update(id: number, data: any) {
   if (!bin) {
     throw new AppError("Bin not found", 404);
   }
-  await binRepository.updateBin(id, data);
-  return await binRepository.getBinById(id);
+
+  return await withAuditEvent(AUDIT_EVENTS.BIN_UPDATE, async ({ transaction }) => {
+    await binRepository.updateBin(id, data, { transaction });
+    return await binRepository.getBinById(id);
+  });
 }
 
 export async function remove(id: number) {
@@ -67,9 +74,10 @@ export async function remove(id: number) {
     throw new AppError("Bin not found", 404);
   }
   try {
-    return await binRepository.deleteBin(id);
+    return await withAuditEvent(AUDIT_EVENTS.BIN_DELETE, async ({ transaction }) => {
+      return await binRepository.deleteBin(id, { transaction });
+    });
   } catch (error) {
-    throw new AppError("Bin can not be deleted", 400)
+    throw new AppError("Bin can not be deleted", 400);
   }
-
 }

@@ -18,14 +18,14 @@ export const getContainerById = async (id: number) => {
 };
 
 // Update Container
-export const updateContainer = async (id: number, data: any) => {
-  await scoped(models.Container).update(data, { where: { id }, individualHooks: true });
+export const updateContainer = async (id: number, data: any, transaction?: Transaction) => {
+  await scoped(models.Container).update(data, { where: { id }, individualHooks: true, transaction });
   return getContainerById(id);
 };
 
 // Delete Container
-export const deleteContainer = async (id: number) => {
-  return await scoped(models.Container).destroy({ where: { id } });
+export const deleteContainer = async (id: number, transaction?: Transaction) => {
+  return await scoped(models.Container).destroy({ where: { id }, individualHooks: true, transaction });
 };
 
 // Get Containers By SIPL ID

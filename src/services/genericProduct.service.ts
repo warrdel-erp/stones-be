@@ -6,6 +6,8 @@ import * as models from "../models";
 import { isSIPLLocked } from "../helper";
 import { scoped } from "../utils/scoped";
 import * as inventoryProductService from "./inventoryProduct.service";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 // Get all generic products
 export const fetchAllGenericProducts = async (filters?: any, transaction?: Transaction, locationId?: number) => {
@@ -13,9 +15,7 @@ export const fetchAllGenericProducts = async (filters?: any, transaction?: Trans
 };
 
 export const deleteGenericProduct = async (genericProductId: number) => {
-    const transaction = await sequelize.transaction();
-
-    try {
+    return await withAuditEvent(AUDIT_EVENTS.GENERIC_PRODUCT_DELETE, async ({ transaction }) => {
         const genericProduct: any = await models.GenericProduct.findByPk(genericProductId, {
             include: [
                 { model: models.SIPL, as: 'sipl' },
@@ -51,27 +51,26 @@ export const deleteGenericProduct = async (genericProductId: number) => {
 
             await models.InventoryProductImage.destroy({
                 where: { inventoryProductId },
-                transaction
+                transaction,
+                individualHooks: true
             });
         }
 
         await scoped(models.GenericProduct).destroy({
             where: { id: genericProductId },
-            transaction
+            transaction,
+            individualHooks: true
         });
 
         if (inventoryProductId) {
             await scoped(models.InventoryProduct).destroy({
                 where: { id: inventoryProductId },
-                transaction
+                transaction,
+                individualHooks: true
             });
         }
 
-        await transaction.commit();
         return { success: true, message: "Generic product deleted successfully" };
-    } catch (error) {
-        await transaction.rollback();
-        throw error;
-    }
+    });
 };
  

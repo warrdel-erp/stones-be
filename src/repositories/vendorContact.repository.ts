@@ -13,7 +13,7 @@ export const createVendorContact = async (data: any, transaction?: Transaction) 
  * Bulk create vendor contacts
  */
 export const bulkCreateVendorContacts = async (data: any[], transaction?: Transaction) => {
-  return await scoped(models.VendorContact).bulkCreate(data, { transaction });
+  return await scoped(models.VendorContact).bulkCreate(data, { transaction, individualHooks: true });
 };
 
 /**
@@ -23,6 +23,7 @@ export const updateVendorContact = async (id: number, data: any, transaction?: T
   return await scoped(models.VendorContact).update(data, {
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -33,6 +34,7 @@ export const deleteVendorContact = async (id: number, transaction?: Transaction)
   return await scoped(models.VendorContact).destroy({
     where: { id },
     transaction,
+    individualHooks: true,
   });
 };
 
@@ -55,9 +57,10 @@ export const getAllVendorContacts = async (page: number, limit: number, filter?:
 /**
  * Find vendor contact by ID
  */
-export const findVendorContactById = async (id: number) => {
+export const findVendorContactById = async (id: number, transaction?: Transaction) => {
   return await scoped(models.VendorContact).findOne({
     where: { id },
+    transaction,
   });
 };
 
@@ -80,6 +83,7 @@ export const resetPrimaryContacts = async (vendorId: number, transaction?: Trans
     {
       where: { vendorId },
       transaction,
+      individualHooks: true,
     }
   );
 };

@@ -1,8 +1,9 @@
+import { Transaction } from "sequelize";
 import * as models from "../models";
 import { scoped } from "../utils/scoped";
 
-export const create = async (data: any) => {
-    return await scoped(models.ProductFinish).create(data);
+export const create = async (data: any, transaction?: Transaction) => {
+    return await scoped(models.ProductFinish).create(data, { transaction });
 };
 
 export const findAll = async (clientId: number) => {
@@ -21,8 +22,9 @@ export const findAll = async (clientId: number) => {
     });
 };
 
-export const findById = async (id: string, clientId: number) => {
+export const findById = async (id: string, clientId: number, transaction?: Transaction) => {
     return await models.ProductFinish.findByPk(id, {
+        transaction,
         include: [
             {
                 model: models.User,
@@ -35,15 +37,15 @@ export const findById = async (id: string, clientId: number) => {
     });
 };
 
-export const update = async (id: string, data: any) => {
-    const finish = await models.ProductFinish.findByPk(id);
+export const update = async (id: string, data: any, transaction?: Transaction) => {
+    const finish = await models.ProductFinish.findByPk(id, { transaction });
     if (!finish) return null;
-    return await finish.update({ ...data });
+    return await finish.update({ ...data }, { transaction });
 };
 
-export const removeById = async (id: string, clientId: number) => {
-    const finish = await findById(id, clientId);
+export const removeById = async (id: string, clientId: number, transaction?: Transaction) => {
+    const finish = await findById(id, clientId, transaction);
     if (!finish) return false;
-    await finish.destroy();
+    await finish.destroy({ transaction });
     return true;
 };

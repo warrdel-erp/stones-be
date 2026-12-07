@@ -24,7 +24,7 @@ export const getLocationOptions = async (clientId: number, status?: string) => {
 };
 
 // Get location by id
-export const getLocationById = async (id: number, clientId?: number) => {
+export const getLocationById = async (id: number, clientId?: number, transaction?: Transaction) => {
   const whereCondition: any = { id };
 
   if (clientId) {
@@ -33,6 +33,7 @@ export const getLocationById = async (id: number, clientId?: number) => {
 
   return await scoped(models.Location).findOne({
     where: whereCondition,
+    transaction,
   });
 };
 
@@ -47,6 +48,7 @@ export const updateLocation = async (id: number, locationData: any, clientId?: n
   return await scoped(models.Location).update(locationData, {
     where: whereCondition,
     transaction,
+    individualHooks: true,
   });
 };
 

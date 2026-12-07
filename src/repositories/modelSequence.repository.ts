@@ -76,6 +76,7 @@ export const updateSequenceLastNumber = async (
     {
       where: { id: sequenceId },
       transaction,
+      individualHooks: true,
     }
   );
 };

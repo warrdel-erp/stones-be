@@ -7,6 +7,8 @@ import { AppError } from "../helper/appError";
 import _ from "lodash";
 import * as models from "../models";
 import { createMissingCustomersAndLedgers, cleanCustomerName } from "./customerExternalInvoice.service";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 const parseExcelDate = (val: any) => {
   if (!val) return null;
@@ -149,8 +151,8 @@ export const bulkUploadCustomerExternalAgedInvoices = async (fileBuffer: Buffer,
   const errors: string[] = [];
   const transactionsToCreate: any[] = [];
 
-  // 5. Run in transaction
-  const result = await sequelize.transaction(async (transaction: Transaction) => {
+  // 5. Run in transaction with audit event
+  const result: any = await withAuditEvent(AUDIT_EVENTS.EXTERNAL_AGED_INVOICE_BULK_UPLOAD, async ({ transaction }) => {
     // 5a. Auto-create missing customers (and ledger accounts)
     await createMissingCustomersAndLedgers(missingCustomerNames, clientId, userId, customerMap, transaction);
 

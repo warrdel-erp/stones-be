@@ -114,7 +114,7 @@ export const getAllClients = async (page: number, limit: number, search?: string
  * Update client details by ID.
  */
 export const updateClient = async (id: number, updateData: any, transaction?: Transaction) => {
-  const [updatedRows] = await scoped(Client).update(updateData, { where: { id }, transaction });
+  const [updatedRows] = await scoped(Client).update(updateData, { where: { id }, transaction, individualHooks: true });
 
   // If update was successful, return the updated client
   return updatedRows ? await Client.findByPk(id, { transaction }) : null;
@@ -190,8 +190,15 @@ export const getClientLocations = async (clientId: number) => {
 /**
  * Update client's default location.
  */
-export const updateClientDefaultLocation = async (clientId: number, locationId: number) => {
-  return await scoped(Client).update({ defaultLocationId: locationId }, { where: { id: clientId } });
+export const updateClientDefaultLocation = async (
+  clientId: number,
+  locationId: number,
+  options: any = {}
+) => {
+  return await scoped(Client).update(
+    { defaultLocationId: locationId },
+    { where: { id: clientId }, individualHooks: true, ...options }
+  );
 };
 
 /**
@@ -286,6 +293,6 @@ export const getCompanyByClientId = async (clientId: number) => {
 };
 
 export const updateCompanyProfile = async (clientId: number, updateData: any, transaction?: Transaction) => {
-  const [updatedRows] = await scoped(Company).update(updateData, { where: { clientId }, transaction });
+  const [updatedRows] = await scoped(Company).update(updateData, { where: { clientId }, transaction, individualHooks: true });
   return updatedRows ? await scoped(Company).findOne({ where: { clientId }, transaction }) : null;
 };

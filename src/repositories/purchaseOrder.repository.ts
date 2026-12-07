@@ -25,7 +25,7 @@ export async function createRequestedPurchaseProducts(
     purchaseOrderId,
   }));
 
-  return await scoped(models.RequestedPurchaseProduct).bulkCreate(productsWithPoId, { transaction });
+  return await scoped(models.RequestedPurchaseProduct).bulkCreate(productsWithPoId, { transaction, individualHooks: true });
 }
 
 // Create freight Details
@@ -359,7 +359,7 @@ export const getPoNumber = async (clientId: number) => {
 export async function updatePurchaseOrderStatus(purchaseOrderId: number, status: string, transaction?: any) {
   return await scoped(models.PurchaseOrder).update(
     { status },
-    { where: { id: purchaseOrderId }, transaction, returning: true }
+    { where: { id: purchaseOrderId }, transaction, individualHooks: true, returning: true }
   );
 }
 
@@ -391,7 +391,7 @@ export const countPoInTransit = async (clientId: number) => {
 };
 
 export const updatePurchaseOrder = async (id: number, data: any, transaction?: Transaction) => {
-  return await scoped(models.PurchaseOrder).update(data, { where: { id }, transaction });
+  return await scoped(models.PurchaseOrder).update(data, { where: { id }, transaction, individualHooks: true });
 };
 
 export const getFreightDetailByPoId = async (purchaseOrderId: number, transaction?: Transaction) => {
@@ -399,5 +399,5 @@ export const getFreightDetailByPoId = async (purchaseOrderId: number, transactio
 };
 
 export const updateFreightDetail = async (purchaseOrderId: number, data: any, transaction?: Transaction) => {
-  return await scoped(models.FreightDetail).update(data, { where: { purchaseOrderId }, transaction });
+  return await scoped(models.FreightDetail).update(data, { where: { purchaseOrderId }, transaction, individualHooks: true });
 };

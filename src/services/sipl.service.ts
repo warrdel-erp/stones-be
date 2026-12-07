@@ -24,6 +24,8 @@ import * as s3FileService from "../services/s3File.service";
 import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
 import _ from "lodash";
 import * as decimal from "../helper/decimal";
+import { withAuditEvent } from "../utils/auditContext";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 import {
   decimalAdd,
   decimalDivide,
@@ -33,9 +35,7 @@ import {
 
 // Processes the inventory reception by updating slab and generic product statuses.
 export const receiveInventory = async (siplId: number, receivedDate: string, clientId: number, locationId: number): Promise<number> => {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_RECEIVE_INVENTORY, async ({ transaction }) => {
     const sipl = await siplRepository.findSIPLByIdSimple(siplId);
     if (!sipl) {
       throw new AppError("SIPL not found.", 404);
@@ -95,28 +95,17 @@ export const receiveInventory = async (siplId: number, receivedDate: string, cli
     // Create Journal entry for Inventory Reception START.
     await journalEntryService.createJournalEntryForReceiveInventory(siplId, clientId, transaction, locationId);
 
-    transaction.commit();
     return updatedSlab + updatedGenericProduct; // Return total count of updated items
-  } catch (error) {
-    transaction.rollback();
-    throw error;
-  }
+  });
 };
 
 // Create SIPL
-export async function createSIPLService(siplData: any, locationId: number, transaction?: Transaction,) {
-  const shouldCommitTransaction = !transaction;
-
-  if (!transaction) {
-    transaction = await sequelize.transaction(); // Start a transaction
-  }
-
-  try {
-
-    const combinedSiplKeys = await siplRepository.getCombinedSIPlNumber(siplData, transaction);
+export async function createSIPLService(siplData: any, locationId: number, transaction?: Transaction) {
+  const execute = async (tx: Transaction) => {
+    const combinedSiplKeys = await siplRepository.getCombinedSIPlNumber(siplData, tx);
 
     // Create SIPL
-    let sipl: any = await siplRepository.createSIPL({ ...siplData, ...combinedSiplKeys }, transaction);
+    let sipl: any = await siplRepository.createSIPL({ ...siplData, ...combinedSiplKeys }, tx);
 
     sipl = sipl.get({ plain: true });
 
@@ -129,14 +118,14 @@ export async function createSIPLService(siplData: any, locationId: number, trans
         sipl.id,
         siplData.clientId,
         "purchase",
-        transaction
+        tx
       );
     }
     // --------------------
 
     let container;
     if (siplData.container) {
-      container = await addContainer({ name: siplData.container }, sipl.id, siplData.clientId, transaction);
+      container = await addContainer({ name: siplData.container }, sipl.id, siplData.clientId, tx);
     }
 
     const productsWithSIPLId: any[] = [];
@@ -149,14 +138,14 @@ export async function createSIPLService(siplData: any, locationId: number, trans
     for (const product of siplData.products) {
       const existingProduct = await requestedPurchaseProductsRepository.findById(
         product.requestedPurchaseProductId,
-        transaction
+        tx
       );
 
       if (!existingProduct) {
         throw new Error(`Requested Product with ID ${product.requestedPurchaseProductId} not found in given PO.`);
       }
 
-      const prod = await models.Product.findByPk(product.productId, { transaction }) as any;
+      const prod = await models.Product.findByPk(product.productId, { transaction: tx }) as any;
       if (prod?.isSlabType && (product.noOfSlabs === undefined || product.noOfSlabs === null || product.noOfSlabs <= 0)) {
         throw new AppError(`Number of slabs is required for slab product "${prod.name}"`, 400);
       }
@@ -167,45 +156,54 @@ export async function createSIPLService(siplData: any, locationId: number, trans
       });
     }
 
-    await siplProductsRepository.createBulkSIPLProducts(productsWithSIPLId, transaction);
+    await siplProductsRepository.createBulkSIPLProducts(productsWithSIPLId, tx);
 
     // Create Journal entry for SIPL START.
-    const siplJournalEntry = await journalEntryService.createJournalEntryForSIPL(sipl.id, siplData, transaction, locationId);
+    const siplJournalEntry = await journalEntryService.createJournalEntryForSIPL(sipl.id, siplData, tx, locationId);
     // Create Journal entry for SIPL END.
 
     // Create Freight Detail (if provided)
     if (siplData.freightDetail) {
-      await poRepository.createFreightDetail(siplData.freightDetail, { siplId: sipl.id }, transaction);
+      await poRepository.createFreightDetail(siplData.freightDetail, { siplId: sipl.id }, tx);
     }
 
-    if (shouldCommitTransaction) await transaction.commit();
     return { sipl, container, siplJournalEntry };
-  } catch (error: any) {
-    if (shouldCommitTransaction) transaction.rollback();
-    throw error;
+  };
+
+  if (transaction) {
+    return await execute(transaction);
   }
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_CREATE, async ({ transaction: tx }) => {
+    return await execute(tx);
+  });
 }
 
 export const addContainer = async (containerData: object, siplId: number, clientId: number, transaction?: Transaction) => {
-  const container = await containerRepository.createContainer(
-    {
-      ...containerData,
-      siplId,
-      clientId,
-    },
-    transaction
-  );
-
-  return container;
+  if (transaction) {
+    return await containerRepository.createContainer(
+      {
+        ...containerData,
+        siplId,
+        clientId,
+      },
+      transaction
+    );
+  }
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_ADD_CONTAINER, async ({ transaction: tx }) => {
+    return await containerRepository.createContainer(
+      {
+        ...containerData,
+        siplId,
+        clientId,
+      },
+      tx
+    );
+  });
 };
 
-
-
 // Create slabs for SIPL
-export async function handleCreateSlabs(slabData: any) {
-  const transaction = await sequelize.transaction();
-
-  try {
+export async function handleCreateSlabs(slabData: any, existingTx?: Transaction) {
+  const execute = async (transaction: Transaction) => {
     if (!slabData.quantity || slabData.quantity < 1) {
       throw new Error("Quantity must be at least 1.");
     }
@@ -216,7 +214,7 @@ export async function handleCreateSlabs(slabData: any) {
       throw new Error("SIPL not found.");
     }
 
-    const sellingPrice = (await productRepository.getProductByIdSimple(slabData.productId))?.singleUnitPrice;
+    const sellingPrice = (await productRepository.getProductByIdSimple(slabData.productId, transaction))?.singleUnitPrice;
 
     // Create a new InventoryProduct for each Slab with combined numbers
     const inventoryProducts: any = await inventoryProductRepository.createInventoryProductsWithCombinedNumbers(
@@ -249,19 +247,20 @@ export async function handleCreateSlabs(slabData: any) {
 
     const createdSlabs = await slabRepository.createSlabs(slabs, transaction);
 
-    await transaction.commit();
     return createdSlabs;
-  } catch (error) {
-    transaction.rollback();
-    throw error;
+  };
+
+  if (existingTx) {
+    return await execute(existingTx);
   }
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_ADD_SLAB, async ({ transaction }) => {
+    return await execute(transaction);
+  });
 }
 
 // Create generic Products for SIPL
-export async function handleCreateGenericProduct(data: any) {
-  const transaction = await sequelize.transaction();
-
-  try {
+export async function handleCreateGenericProduct(data: any, existingTx?: Transaction) {
+  const execute = async (transaction: Transaction) => {
     if (!data.quantity || data.quantity < 1) {
       throw new Error("Quantity must be at least 1.");
     }
@@ -272,9 +271,9 @@ export async function handleCreateGenericProduct(data: any) {
       throw new Error("SIPL not found.");
     }
 
-    const product = (await productRepository.getProductByIdSimple(data.productId));
+    const product = await productRepository.getProductByIdSimple(data.productId, transaction);
 
-    const sellingPrice = product.singleUnitPrice
+    const sellingPrice = product?.singleUnitPrice;
 
     // Create a new InventoryProduct for each generic Product with combined numbers
     const inventoryProducts: any = await inventoryProductRepository.createInventoryProductsWithCombinedNumbers(
@@ -298,12 +297,15 @@ export async function handleCreateGenericProduct(data: any) {
 
     const createdGenericProduct = await genericProductRepository.createGenericProduct(genericProduct, transaction);
 
-    await transaction.commit();
     return createdGenericProduct;
-  } catch (error) {
-    transaction.rollback();
-    throw error;
+  };
+
+  if (existingTx) {
+    return await execute(existingTx);
   }
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_ADD_GENERIC_PRODUCT, async ({ transaction }) => {
+    return await execute(transaction);
+  });
 }
 
 // Get new PO number
@@ -709,14 +711,8 @@ export const getSIPLContainers = async (siplId: number) => {
 };
 
 export const cancelSIPLService = async (siplId: number, locationId: number, clientId: number, transaction?: Transaction) => {
-  const shouldCommitTransaction = !transaction;
-
-  if (!transaction) {
-    transaction = await sequelize.transaction();
-  }
-
-  try {
-    const sipl = await siplRepository.findSIPLById(siplId, transaction);
+  const execute = async (tx: Transaction) => {
+    const sipl = await siplRepository.findSIPLById(siplId, tx);
 
     if (!sipl) {
       throw new AppError("SIPL not found", 404);
@@ -733,18 +729,18 @@ export const cancelSIPLService = async (siplId: number, locationId: number, clie
     }
 
     // 1. Update SIPL status to 'canceled'
-    await siplRepository.updateSIPL(siplId, { status: SIPL_STATUS.CANCELED }, transaction);
+    await siplRepository.updateSIPL(siplId, { status: SIPL_STATUS.CANCELED }, tx);
 
     // 2. Update all inventory products for this SIPL to 'CANCELED'
     await inventoryProductRepository.updateInventoryProductStatusBySipl(
       siplId,
       INVENTORY_ITEM_STATUS.CANCELED,
       null as any,
-      transaction
+      tx
     );
 
     // 3. Reverse journal entries
-    await journalEntryService.reverseJournalEntriesForSIPL(siplId, transaction, locationId);
+    await journalEntryService.reverseJournalEntriesForSIPL(siplId, tx, locationId);
 
     // 4. Cancel credit notes and reverse their entries
     const creditNotes = await models.CreditDebitNote.findAll({
@@ -753,7 +749,7 @@ export const cancelSIPLService = async (siplId: number, locationId: number, clie
         referenceId: siplId,
         status: { [Op.ne]: 'canceled' }
       },
-      transaction
+      transaction: tx
     });
 
     if (creditNotes && creditNotes.length > 0) {
@@ -764,20 +760,20 @@ export const cancelSIPLService = async (siplId: number, locationId: number, clie
             referenceType: CREDIT_NOTE_REFERENCE_TYPES.SIPL,
             referenceId: siplId,
           },
-          transaction
+          transaction: tx,
+          individualHooks: true
         }
       );
-      await journalEntryService.reverseJournalEntriesForSiplCreditNotes(siplId, transaction, locationId);
+      await journalEntryService.reverseJournalEntriesForSiplCreditNotes(siplId, tx, locationId);
     }
 
-    if (shouldCommitTransaction) {
-      await transaction.commit();
-    }
     return { success: true, message: "SIPL canceled successfully" };
-  } catch (error) {
-    if (shouldCommitTransaction) {
-      await transaction.rollback();
-    }
-    throw error;
+  };
+
+  if (transaction) {
+    return await execute(transaction);
   }
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_CANCEL, async ({ transaction: tx }) => {
+    return await execute(tx);
+  });
 };

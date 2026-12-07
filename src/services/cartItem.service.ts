@@ -3,6 +3,8 @@ import { AppError } from "../helper/appError";
 import { INVENTORY_ITEM_STATUS } from "../constants";
 import * as inventoryProductRepository from "../repositories/inventoryProduct.repository";
 import { Transaction } from "sequelize";
+import { withAuditEvent } from "../utils/withAuditEvent";
+import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 /**
  * Get cart items grouped by product for a given account
@@ -36,7 +38,9 @@ export const createCartItem = async (
         throw new AppError("Inventory product is not in inventory", 400);
     }
 
-    return await cartItemRepository.createCartItem({ accountId, inventoryProductId, clientId });
+    return await withAuditEvent(AUDIT_EVENTS.CART_ITEM_CREATE, async ({ transaction }) => {
+        return await cartItemRepository.createCartItem({ accountId, inventoryProductId, clientId }, transaction);
+    });
 };
 
 /**
@@ -106,17 +110,20 @@ export const deleteCartItem = async (
         throw new AppError("Cart item does not belong to your account", 403);
     }
 
-    // Delete cart item after validation
-    const deletedCount = await cartItemRepository.deleteCartItemByIdAndAccountId(
-        cartItemId,
-        accountId
-    );
+    return await withAuditEvent(AUDIT_EVENTS.CART_ITEM_DELETE, async ({ transaction }) => {
+        // Delete cart item after validation
+        const deletedCount = await cartItemRepository.deleteCartItemByIdAndAccountId(
+            cartItemId,
+            accountId,
+            transaction
+        );
 
-    if (deletedCount === 0) {
-        throw new AppError("Failed to delete cart item", 500);
-    }
+        if (deletedCount === 0) {
+            throw new AppError("Failed to delete cart item", 500);
+        }
 
-    return { deleted: true };
+        return { deleted: true };
+    });
 };
 
 /**
