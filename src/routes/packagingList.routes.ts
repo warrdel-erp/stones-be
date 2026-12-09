@@ -8,8 +8,11 @@ const router = Router();
 // Create new LO.
 router.post("/", authenticateUser, packagingListController.createPackagingList);
 
-// Get all LO.
+// Get all Pick Lists.
 router.get("/", authenticateUser, packagingListController.getAllPackagingLists);
+
+// Get Pick Lists summary KPIs.
+router.get("/summary", authenticateUser, packagingListController.getPackagingListSummary);
 
 // Update Packaging List.
 router.put("/:id", authenticateUser, packagingListController.updatePackagingList);

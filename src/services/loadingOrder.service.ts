@@ -163,8 +163,144 @@ export const createLoadingOrder = async (data: any) => {
 };
 
 // Get all PL
-export const getAllLoadingOrders = async () => {
-  return await loadingOrderRepository.getAllLoadingOrders();
+export const getAllLoadingOrders = async (page: number = 1, limit: number = 20, clientId?: number, filters?: any) => {
+  const result = await loadingOrderRepository.getAllLoadingOrders(page, limit, clientId, filters);
+
+  result.data = result.data.map((record: any) => {
+    const lo = record.get({ plain: true });
+    const products = lo.salesOrderProducts || [];
+
+    const calcs = salesOrderProductRepository.getTotalsOfSalesOrderProducts(
+      products,
+      lo.salesOrder?.discountPercentage,
+      products[0]?.salesOrder?.tax?.value || products[0]?.taxPercentage || 0
+    );
+
+    const totalItems = products.length;
+    const pickedItems = products.filter((p: any) => Boolean(p.picked)).length;
+    const invoicedItems = products.filter(
+      (p: any) => Boolean(p.salesOrderInvoiceId) || p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED
+    ).length;
+    const slabCount = products.filter((p: any) => Boolean(p.isSlabType)).length;
+    const nonSlabCount = totalItems - slabCount;
+    const deliveryAssignedCount = products.filter((p: any) =>
+      (p.deliveryItems || []).some(
+        (di: any) => di.delivery && ["pending", "approved", "started", "completed"].includes(di.delivery.status)
+      )
+    ).length;
+    const deliveredCount = products.filter((p: any) =>
+      (p.deliveryItems || []).some((di: any) => di.delivery && di.delivery.status === "completed")
+    ).length;
+
+    const invoice = lo.salesOrderInvoice || lo.packagingList?.salesOrderInvoice || null;
+    const isInvoiced = Boolean(
+      invoice ||
+        lo.packagingList?.stage === PACKAGING_LIST_STAGES.INVOICED ||
+        (totalItems > 0 && products.every((p: any) => p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED))
+    );
+
+    lo.amounts = calcs.loadingOrder.total > 0 ? calcs.loadingOrder : calcs.final;
+    lo.quantities = calcs.quantities;
+    lo.isInvoiced = isInvoiced;
+    lo.invoice = invoice;
+    lo.itemStats = {
+      totalItems,
+      pickedItems,
+      invoicedItems,
+      slabCount,
+      nonSlabCount,
+      deliveryAssignedCount,
+      deliveredCount,
+    };
+
+    return lo;
+  }) as any;
+
+  return result;
+};
+
+export const getLoadingOrderSummary = async (clientId?: number) => {
+  const records = await loadingOrderRepository.getLoadingOrdersForSummary(clientId);
+  const todayStr = new Date().toISOString().split("T")[0];
+
+  const summary = {
+    total: records.length,
+    active: 0,
+    pendingInvoice: 0,
+    invoiced: 0,
+    canceled: 0,
+    deliveryAssignedOrders: 0,
+    overdueCount: 0,
+    totalItems: 0,
+    pickedItems: 0,
+    invoicedItems: 0,
+    slabCount: 0,
+    nonSlabCount: 0,
+    totalSqFt: 0,
+  };
+
+  for (const record of records) {
+    const lo: any = record.get({ plain: true });
+    const isCanceled = lo.status === "canceled";
+
+    if (isCanceled) {
+      summary.canceled += 1;
+      continue;
+    }
+
+    summary.active += 1;
+    const products = lo.salesOrderProducts || [];
+    const isInvoiced = Boolean(
+      lo.salesOrderInvoice ||
+        lo.packagingList?.salesOrderInvoice ||
+        lo.packagingList?.stage === PACKAGING_LIST_STAGES.INVOICED ||
+        (products.length > 0 && products.every((p: any) => p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED))
+    );
+
+    if (isInvoiced) {
+      summary.invoiced += 1;
+    } else {
+      summary.pendingInvoice += 1;
+    }
+
+    const expDate = lo.packagingList?.expDeliveryDate || lo.salesOrder?.expDeliveryDate;
+    if (!isInvoiced && expDate && String(expDate) < todayStr) {
+      summary.overdueCount += 1;
+    }
+
+    let hasActiveDelivery = false;
+    for (const p of products) {
+      summary.totalItems += 1;
+      if (p.picked) {
+        summary.pickedItems += 1;
+      }
+      if (Boolean(p.salesOrderInvoiceId) || p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED) {
+        summary.invoicedItems += 1;
+      }
+      if (p.isSlabType) {
+        summary.slabCount += 1;
+        const area = Number(p.loSqrFt) || Number(p.plSqrFt) || Number(p.receivingAreaSqFt) || 0;
+        summary.totalSqFt = decimal.decimalAddDP(summary.totalSqFt, area, 2);
+      } else {
+        summary.nonSlabCount += 1;
+      }
+
+      if (
+        !hasActiveDelivery &&
+        (p.deliveryItems || []).some(
+          (di: any) => di.delivery && ["pending", "approved", "started", "completed"].includes(di.delivery.status)
+        )
+      ) {
+        hasActiveDelivery = true;
+      }
+    }
+
+    if (hasActiveDelivery) {
+      summary.deliveryAssignedOrders += 1;
+    }
+  }
+
+  return summary;
 };
 
 // Get loading order by Id

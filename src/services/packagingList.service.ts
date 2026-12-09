@@ -139,7 +139,7 @@ export const createPackagingList = async (data: any) => {
   });
 };
 
-// Get all LO
+// Get all PL (Pick Lists)
 export const getAllPackagingLists = async (page: number, limit: number, clientId: number, filters?: any) => {
   const data = await packagingListRepository.getAllPackagingLists(page, limit, clientId, filters);
 
@@ -154,20 +154,126 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
       });
     }
 
-    const calcs = salesOrderProductRepository.getTotalsOfSalesOrderProducts(packagingList.salesOrderProducts, packagingList.salesOrder?.discountPercentage, packagingList.salesOrderProducts[0]?.salesOrder?.tax?.value || packagingList.salesOrderProducts[0]?.taxPercentage || 0);
+    const products = packagingList.salesOrderProducts || [];
+    const calcs = salesOrderProductRepository.getTotalsOfSalesOrderProducts(
+      products,
+      packagingList.salesOrder?.discountPercentage,
+      products[0]?.salesOrder?.tax?.value || products[0]?.taxPercentage || 0
+    );
 
     if (packagingList.loadingOrders && packagingList.loadingOrders.length > 0) {
-      packagingList.loAmounts = calcs.loadingOrder
+      packagingList.loAmounts = calcs.loadingOrder;
     } else {
       packagingList.amounts = calcs.packagingList;
     }
 
-    packagingList.quantities = calcs.quantities
+    packagingList.quantities = calcs.quantities;
+
+    const totalItems = products.length;
+    const pickedItems = products.filter((p: any) => Boolean(p.picked)).length;
+    const invoicedItems = products.filter(
+      (p: any) => Boolean(p.salesOrderInvoiceId) || p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED
+    ).length;
+    const slabCount = products.filter((p: any) => Boolean(p.isSlabType)).length;
+    const nonSlabCount = totalItems - slabCount;
+    const activeLoadingOrders = (packagingList.loadingOrders || []).filter((lo: any) => lo.status !== "canceled");
+    const deliveryAssignedCount = products.filter((p: any) =>
+      (p.deliveryItems || []).some(
+        (di: any) => di.delivery && ["pending", "approved", "started", "completed"].includes(di.delivery.status)
+      )
+    ).length;
+
+    packagingList.itemStats = {
+      totalItems,
+      pickedItems,
+      invoicedItems,
+      slabCount,
+      nonSlabCount,
+      loadingOrderCount: activeLoadingOrders.length,
+      deliveryAssignedCount,
+    };
 
     return packagingList;
   }) as any;
 
   return data;
+};
+
+// Get Pick List summary KPIs
+export const getPackagingListSummary = async (clientId: number) => {
+  const records = await packagingListRepository.getPackagingListsForSummary(clientId);
+  const todayStr = new Date().toISOString().split("T")[0];
+
+  const summary = {
+    total: records.length,
+    initiated: 0,
+    inLoading: 0,
+    invoiced: 0,
+    canceled: 0,
+    deliveryCount: 0,
+    pickupCount: 0,
+    overdueCount: 0,
+    totalItems: 0,
+    pickedItems: 0,
+    invoicedItems: 0,
+    slabCount: 0,
+    nonSlabCount: 0,
+    totalSqFt: 0,
+  };
+
+  for (const record of records) {
+    const pl: any = record.get({ plain: true });
+    const stage = pl.stage;
+
+    if (stage === PACKAGING_LIST_STAGES.INITIATED) {
+      summary.initiated += 1;
+    } else if (
+      stage === PACKAGING_LIST_STAGES.LOADING_ORDER ||
+      stage === PACKAGING_LIST_STAGES.PARTIAL_LOADING_ORDER
+    ) {
+      summary.inLoading += 1;
+    } else if (stage === PACKAGING_LIST_STAGES.INVOICED) {
+      summary.invoiced += 1;
+    } else if (stage === PACKAGING_LIST_STAGES.CANCELED) {
+      summary.canceled += 1;
+    }
+
+    if (stage !== PACKAGING_LIST_STAGES.CANCELED) {
+      if (pl.deliveryType === "delivery") {
+        summary.deliveryCount += 1;
+      } else if (pl.deliveryType === "pickup") {
+        summary.pickupCount += 1;
+      }
+
+      if (
+        stage !== PACKAGING_LIST_STAGES.INVOICED &&
+        pl.expDeliveryDate &&
+        String(pl.expDeliveryDate) < todayStr
+      ) {
+        summary.overdueCount += 1;
+      }
+
+      const products = pl.salesOrderProducts || [];
+      for (const p of products) {
+        summary.totalItems += 1;
+        if (p.picked) {
+          summary.pickedItems += 1;
+        }
+        if (Boolean(p.salesOrderInvoiceId) || p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED) {
+          summary.invoicedItems += 1;
+        }
+        if (p.isSlabType) {
+          summary.slabCount += 1;
+          const area = Number(p.plSqrFt) || Number(p.loSqrFt) || Number(p.receivingAreaSqFt) || 0;
+          summary.totalSqFt = decimal.decimalAddDP(summary.totalSqFt, area, 2);
+        } else {
+          summary.nonSlabCount += 1;
+        }
+      }
+    }
+  }
+
+  return summary;
 };
 
 // Get all PL without pagination.

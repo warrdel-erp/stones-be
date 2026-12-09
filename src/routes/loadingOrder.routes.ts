@@ -7,8 +7,11 @@ const router = Router();
 // Create new LO
 router.post("/", authenticateUser, loadingOrderController.createLoadingOrder);
 
-// Get all PL
+// Get all Loading Orders
 router.get("/", authenticateUser, loadingOrderController.getAllLoadingOrders);
+
+// Get Loading Orders summary KPIs
+router.get("/summary", authenticateUser, loadingOrderController.getLoadingOrderSummary);
 
 // Get loading orders for delivery
 router.get("/for-delivery", authenticateUser, loadingOrderController.getLoadingOrdersForDelivery);

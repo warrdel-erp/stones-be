@@ -8,6 +8,7 @@ import * as s3FileRepo from "../repositories/s3File.repository";
 import * as productRepository from "../repositories/product.repository";
 import * as inventoryProductRepository from "../repositories/inventoryProduct.repository";
 import * as siplRepository from "../repositories/sipl.repository";
+import * as customerRepository from "../repositories/customer.repository";
 import { Transaction } from "sequelize";
 import { withAuditEvent } from "./audit.service";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
@@ -242,6 +243,18 @@ const handleSiplConfirmation = async (fileId: number, entityId: number, transact
 };
 
 /**
+ * Handles entity-specific linking for Customer profile images.
+ */
+const handleCustomerConfirmation = async (fileId: number, entityId: number, transaction?: Transaction): Promise<void> => {
+  const [updatedCount] = await customerRepository.updateCustomerImageFileId(entityId, fileId, transaction);
+  if (updatedCount === 0) {
+    throw new AppError("Customer not found for linking uploaded image.", 404);
+  }
+  // Mark file as permanent since it's now linked to a customer
+  await s3FileRepo.markS3FilePermanent(fileId, transaction);
+};
+
+/**
  * Registry mapping entity types to their specific post-confirmation handlers.
  * To add confirmation logic for new entity types (e.g., CUSTOMER, SALES_ORDER),
  * define a handler function and register it here.
@@ -252,6 +265,7 @@ const ENTITY_CONFIRMATION_HANDLERS: Record<string, EntityConfirmationHandler> = 
   [FILE_UPLOAD_ENTITY_TYPE.INVENTORY_PRODUCT]: handleInventoryProductConfirmation,
   [FILE_UPLOAD_ENTITY_TYPE.PRODUCT]: handleProductConfirmation,
   [FILE_UPLOAD_ENTITY_TYPE.SIPL]: handleSiplConfirmation,
+  [FILE_UPLOAD_ENTITY_TYPE.CUSTOMER]: handleCustomerConfirmation,
 };
 
 /**

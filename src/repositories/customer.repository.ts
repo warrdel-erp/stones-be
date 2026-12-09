@@ -23,6 +23,22 @@ export const updateCustomerById = async (id: number, data: any, transaction?: Tr
   return updatedCustomer;
 };
 
+// Update Customer imageFileId (used upon S3 upload confirmation)
+export const updateCustomerImageFileId = async (
+  customerId: number,
+  imageFileId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.Customer).update(
+    { imageFileId },
+    {
+      where: { id: customerId },
+      transaction,
+      individualHooks: true,
+    }
+  );
+};
+
 // Get all customers.
 export const getAllCustomers = async (page: number, limit: number, clientId: number, search?: string, filter?: any) => {
   const offset = (page - 1) * limit;

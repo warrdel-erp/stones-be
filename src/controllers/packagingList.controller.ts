@@ -13,18 +13,25 @@ export const createPackagingList = catchAsync(async (req: AuthRequest, res: Resp
   SuccessResponse(res, 201, "Packaging List created successfully", packagingList);
 });
 
-// Get all LO
+// Get all PL (Pick Lists)
 export const getAllPackagingLists = catchAsync(async (req: AuthRequest, res: Response) => {
   const { page = 1, limit = 10, ...filters } = req.query;
   const clientId = req.user?.clientId;
 
   const result = await packagingListService.getAllPackagingLists(Number(page), Number(limit), Number(clientId), filters);
 
-  SuccessResponse(res, 200, "Loading Orders retrieved successfully", result.data, {
+  SuccessResponse(res, 200, "Pick Lists retrieved successfully", result.data, {
     total: result.total,
     page: result.page,
     limit: result.limit,
   });
+});
+
+// Get Pick Lists summary KPIs
+export const getPackagingListSummary = catchAsync(async (req: AuthRequest, res: Response) => {
+  const clientId = req.user?.clientId;
+  const summary = await packagingListService.getPackagingListSummary(Number(clientId));
+  SuccessResponse(res, 200, "Pick Lists summary retrieved successfully", summary);
 });
 
 // Get packaging list by Id

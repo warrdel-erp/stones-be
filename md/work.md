@@ -874,3 +874,8 @@ Email notification.
 2. In SIPL disable AI option before file upload and preview file also.
 3. In Payment all entities should be clickable.
 4. Show account creation in UI like for customer. (Background process should visible.)
+5. bin should be sorted in create product.
+6. what is working on safety stock in create products.
+7. data is not visible in customer listing.
+
+---

@@ -14,11 +14,16 @@ export const createPackagingList = async (data: any, transaction?: Transaction) 
   return await scoped(models.PackagingList).create(data, { transaction });
 };
 
-// Get all LO
-export const getAllPackagingLists = async (page: number, limit: number, clientId: number, filters?: any) => {
+// Get all PL (Pick Lists)
+export const getAllPackagingLists = async (page: number, limit: number, clientId: number, filters: any = {}) => {
   const offset = (page - 1) * limit;
 
-  const whereClause: any = { ...filters };
+  const whereClause: any = {};
+
+  // Copy explicit safe filters (avoid passing empty strings or special filter keys directly to WHERE)
+  if (filters.salesOrderId) {
+    whereClause.salesOrderId = Number(filters.salesOrderId);
+  }
 
   // Add clientId filter if provided
   if (clientId) {
@@ -27,10 +32,59 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
 
   if (filters.notInvoicedOnly === "true") {
     whereClause.stage = {
-      [Op.ne]: [PACKAGING_LIST_STAGES.INVOICED],
+      [Op.ne]: PACKAGING_LIST_STAGES.INVOICED,
     };
+  }
 
-    delete whereClause.notInvoicedOnly;
+  if (filters.stage && filters.stage !== "all") {
+    if (filters.stage === "inLoading") {
+      whereClause.stage = {
+        [Op.in]: [PACKAGING_LIST_STAGES.LOADING_ORDER, PACKAGING_LIST_STAGES.PARTIAL_LOADING_ORDER],
+      };
+    } else if (typeof filters.stage === "string" && filters.stage.includes(",")) {
+      whereClause.stage = {
+        [Op.in]: filters.stage.split(",").map((s: string) => s.trim()).filter(Boolean),
+      };
+    } else {
+      whereClause.stage = filters.stage;
+    }
+  }
+
+  if (filters.deliveryType && filters.deliveryType !== "all") {
+    whereClause.deliveryType = filters.deliveryType;
+  }
+
+  if (filters.search && String(filters.search).trim()) {
+    const searchTerm = String(filters.search).trim();
+    const likePattern = `%${searchTerm}%`;
+
+    const matchingCustomers: any[] = await scoped(models.Customer).findAll({
+      attributes: ["id"],
+      where: {
+        name: { [Op.like]: likePattern },
+      },
+      raw: true,
+    });
+    const customerIds = matchingCustomers.map((c: any) => c.id);
+
+    const soOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
+    if (customerIds.length > 0) {
+      soOrConditions.push({ customerId: { [Op.in]: customerIds } });
+    }
+
+    const matchingSalesOrders: any[] = await scoped(models.SalesOrder).findAll({
+      attributes: ["id"],
+      where: { [Op.or]: soOrConditions },
+      raw: true,
+    });
+    const matchingSoIds = matchingSalesOrders.map((so: any) => so.id);
+
+    const plOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
+    if (matchingSoIds.length > 0) {
+      plOrConditions.push({ salesOrderId: { [Op.in]: matchingSoIds } });
+    }
+
+    whereClause[Op.or] = plOrConditions;
   }
 
   if (filters.deliveryStatus) {
@@ -59,7 +113,6 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
         )`)
       };
     }
-    delete whereClause.deliveryStatus;
   }
 
 
@@ -77,11 +130,20 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
           { model: models.Location, as: "soLocation" },
         ],
       },
-      { model: models.LoadingOrder, as: "loadingOrders" },
+      {
+        association: "createdBy",
+        attributes: ["id", "email"],
+        include: [
+          { association: "user", attributes: ["id", "username", "phone"] },
+          { association: "client", attributes: ["id", "firstName", "lastName", "phone"] },
+        ],
+      },
+      { model: models.LoadingOrder, as: "loadingOrders", attributes: ["id", "code", "status"] },
+      { association: "salesOrderInvoice", attributes: ["id", "invoiceCode"] },
       {
         association: "salesOrderProducts",
         include: [
-            { association: 'deliveryItems', include: [{ association: 'delivery' }] },
+          { association: 'deliveryItems', include: [{ association: 'delivery' }] },
           {
             association: 'inventoryProduct',
             include: [
@@ -116,6 +178,26 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
   });
 
   return { data, total, page, limit };
+};
+
+// Get raw Packaging Lists with lightweight product fields for summary calculations
+export const getPackagingListsForSummary = async (clientId: number) => {
+  const whereClause: any = {};
+  if (clientId) {
+    whereClause.clientId = clientId;
+  }
+
+  return await scoped(models.PackagingList).findAll({
+    where: whereClause,
+    attributes: ["id", "stage", "deliveryType", "expDeliveryDate"],
+    include: [
+      {
+        association: "salesOrderProducts",
+        required: false,
+        attributes: ["id", "picked", "stage", "salesOrderInvoiceId", "isSlabType", "plRemeasureLength", "plRemeasureWidth", "loRemeasureLength", "loRemeasureWidth", "receivingAreaSqFt"],
+      },
+    ],
+  });
 };
 
 // Get all PL without pagination
@@ -169,7 +251,7 @@ export const getPackagingListById = async (id: number) => {
             association: "salesOrderProducts",
             attributes: ["id", "unitPrice"],
             include: [
-            { association: 'deliveryItems', include: [{ association: 'delivery' }] },
+              { association: 'deliveryItems', include: [{ association: 'delivery' }] },
               {
                 association: "inventoryProduct",
                 attributes: ["id", "landedUnitCost"],
@@ -192,7 +274,7 @@ export const getPackagingListById = async (id: number) => {
         association: "salesOrderProducts",
         required: false,
         include: [
-            { association: 'deliveryItems', include: [{ association: 'delivery' }] },
+          { association: 'deliveryItems', include: [{ association: 'delivery' }] },
           {
             association: "inventoryProduct",
 

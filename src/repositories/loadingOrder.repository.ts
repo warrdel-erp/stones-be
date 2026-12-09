@@ -1,6 +1,7 @@
-import { Transaction } from "sequelize";
+import { Op, Transaction } from "sequelize";
 import * as models from "../models";
 import { scoped } from "../utils/scoped";
+import { PACKAGING_LIST_STAGES } from "../constants/tableTypes";
 import { getPreviewSequenceNumber } from "../services/sequence.service";
 import { SEQUENCE_MODEL } from "../constants/sequenceTypes";
 import { previewDocumentCode } from "../services/documentNumbering.service";
@@ -11,10 +12,239 @@ export const createLoadingOrder = async (data: any, transaction?: Transaction) =
   return await scoped(models.LoadingOrder).create(data, { transaction });
 };
 
-// Get all LO
-export const getAllLoadingOrders = async () => {
+// Get all LO with pagination, search & filters
+export const getAllLoadingOrders = async (page: number = 1, limit: number = 20, clientId?: number, filters: any = {}) => {
+  const offset = (page - 1) * limit;
+  const whereClause: any = {};
+  const andConditions: any[] = [];
+
+  if (clientId) {
+    whereClause.clientId = clientId;
+  }
+
+  if (filters.salesOrderId) {
+    whereClause.salesOrderId = Number(filters.salesOrderId);
+  }
+
+  if (filters.packagingListId) {
+    whereClause.packagingListId = Number(filters.packagingListId);
+  }
+
+  // Handle status / lifecycle tab filter: 'active', 'invoiced', 'pendingInvoice', 'canceled'
+  if (filters.status && filters.status !== "all") {
+    if (filters.status === "canceled") {
+      whereClause.status = "canceled";
+    } else if (filters.status === "active") {
+      whereClause.status = { [Op.ne]: "canceled" };
+    } else if (filters.status === "invoiced" || filters.status === "pendingInvoice") {
+      whereClause.status = { [Op.ne]: "canceled" };
+
+      const [directInvoices, invoicedPls] = await Promise.all([
+        scoped(models.SalesOrderInvoice).findAll({
+          attributes: ["loadingOrderId"],
+          where: { loadingOrderId: { [Op.ne]: null } },
+          raw: true,
+        }),
+        scoped(models.PackagingList).findAll({
+          attributes: ["id"],
+          where: { stage: PACKAGING_LIST_STAGES.INVOICED },
+          raw: true,
+        }),
+      ]);
+
+      const invoicedLoIds = directInvoices
+        .map((inv: any) => inv.loadingOrderId)
+        .filter((id: any) => id != null);
+      const invoicedPlIds = invoicedPls.map((pl: any) => pl.id);
+
+      if (filters.status === "invoiced") {
+        const invoicedOr: any[] = [];
+        if (invoicedLoIds.length > 0) invoicedOr.push({ id: { [Op.in]: invoicedLoIds } });
+        if (invoicedPlIds.length > 0) invoicedOr.push({ packagingListId: { [Op.in]: invoicedPlIds } });
+
+        if (invoicedOr.length === 0) {
+          return { data: [], total: 0, page, limit };
+        }
+        andConditions.push({ [Op.or]: invoicedOr });
+      } else {
+        // pendingInvoice: neither directly invoiced nor linked to an invoiced pick list
+        if (invoicedLoIds.length > 0) {
+          andConditions.push({ id: { [Op.notIn]: invoicedLoIds } });
+        }
+        if (invoicedPlIds.length > 0) {
+          andConditions.push({
+            [Op.or]: [
+              { packagingListId: { [Op.is]: null } },
+              { packagingListId: { [Op.notIn]: invoicedPlIds } },
+            ],
+          });
+        }
+      }
+    }
+  }
+
+  if (filters.deliveryType && filters.deliveryType !== "all") {
+    const matchingPls: any[] = await scoped(models.PackagingList).findAll({
+      attributes: ["id"],
+      where: { deliveryType: filters.deliveryType },
+      raw: true,
+    });
+    const plIds = matchingPls.map((pl: any) => pl.id);
+    if (plIds.length === 0) {
+      return { data: [], total: 0, page, limit };
+    }
+    andConditions.push({ packagingListId: { [Op.in]: plIds } });
+  }
+
+  if (filters.search && String(filters.search).trim()) {
+    const searchTerm = String(filters.search).trim();
+    const likePattern = `%${searchTerm}%`;
+
+    const [matchingCustomers, matchingPls] = await Promise.all([
+      scoped(models.Customer).findAll({
+        attributes: ["id"],
+        where: { name: { [Op.like]: likePattern } },
+        raw: true,
+      }),
+      scoped(models.PackagingList).findAll({
+        attributes: ["id"],
+        where: { code: { [Op.like]: likePattern } },
+        raw: true,
+      }),
+    ]);
+
+    const customerIds = matchingCustomers.map((c: any) => c.id);
+    const matchingPlIds = matchingPls.map((pl: any) => pl.id);
+
+    const soOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
+    if (customerIds.length > 0) {
+      soOrConditions.push({ customerId: { [Op.in]: customerIds } });
+    }
+
+    const matchingSalesOrders: any[] = await scoped(models.SalesOrder).findAll({
+      attributes: ["id"],
+      where: { [Op.or]: soOrConditions },
+      raw: true,
+    });
+    const matchingSoIds = matchingSalesOrders.map((so: any) => so.id);
+
+    const loOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
+    if (matchingSoIds.length > 0) {
+      loOrConditions.push({ salesOrderId: { [Op.in]: matchingSoIds } });
+    }
+    if (matchingPlIds.length > 0) {
+      loOrConditions.push({ packagingListId: { [Op.in]: matchingPlIds } });
+    }
+
+    andConditions.push({ [Op.or]: loOrConditions });
+  }
+
+  if (andConditions.length > 0) {
+    whereClause[Op.and] = andConditions;
+  }
+
+  const { rows: data, count: total } = await scoped(models.LoadingOrder).findAndCountAll({
+    distinct: true,
+    where: whereClause,
+    include: [
+      {
+        model: models.SalesOrder,
+        as: "salesOrder",
+        include: [
+          { model: models.Customer, as: "customer" },
+          { model: models.Location, as: "soLocation" },
+          { association: "shippingAddress" },
+        ],
+      },
+      {
+        model: models.PackagingList,
+        as: "packagingList",
+        include: [
+          { association: "shippingAddress" },
+          { association: "salesOrderInvoice", attributes: ["id", "invoiceCode"] },
+        ],
+      },
+      {
+        association: "createdBy",
+        attributes: ["id", "email"],
+        include: [
+          { association: "user", attributes: ["id", "username", "phone"] },
+          { association: "client", attributes: ["id", "firstName", "lastName", "phone"] },
+        ],
+      },
+      {
+        association: "salesOrderInvoice",
+        attributes: ["id", "invoiceCode"],
+      },
+      {
+        association: "salesOrderProducts",
+        required: false,
+        include: [
+          { association: "deliveryItems", include: [{ association: "delivery" }] },
+          {
+            association: "inventoryProduct",
+            include: [
+              { association: "product", attributes: ["id", "name", "isSlabType"] },
+              { association: "slab" },
+            ],
+          },
+        ],
+      },
+    ],
+    limit,
+    offset,
+    order: [["createdAt", "DESC"]],
+  });
+
+  return { data, total, page, limit };
+};
+
+// Get lightweight Loading Orders for KPI summary aggregation
+export const getLoadingOrdersForSummary = async (clientId?: number) => {
+  const whereClause: any = {};
+  if (clientId) {
+    whereClause.clientId = clientId;
+  }
+
   return await scoped(models.LoadingOrder).findAll({
-    include: [{ model: models.PackagingList, as: "packagingList" }],
+    where: whereClause,
+    attributes: ["id", "status", "packagingListId", "salesOrderId"],
+    include: [
+      { association: "salesOrderInvoice", attributes: ["id"] },
+      {
+        association: "packagingList",
+        attributes: ["id", "stage", "deliveryType", "expDeliveryDate"],
+        include: [{ association: "salesOrderInvoice", attributes: ["id"] }],
+      },
+      {
+        association: "salesOrder",
+        attributes: ["id", "expDeliveryDate"],
+      },
+      {
+        association: "salesOrderProducts",
+        required: false,
+        attributes: [
+          "id",
+          "picked",
+          "isSlabType",
+          "stage",
+          "salesOrderInvoiceId",
+          "loRemeasureLength",
+          "loRemeasureWidth",
+          "plRemeasureLength",
+          "plRemeasureWidth",
+          "receivingAreaSqFt",
+        ],
+        include: [
+          {
+            association: "deliveryItems",
+            required: false,
+            attributes: ["id"],
+            include: [{ association: "delivery", attributes: ["id", "status"] }],
+          },
+        ],
+      },
+    ],
   });
 };
 
