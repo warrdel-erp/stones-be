@@ -21,7 +21,7 @@ export const productSchema = z.object({
     notes: z.string().optional().nullable(),
     specialInstruction: z.string().optional().nullable(),
     disclaimer: z.string().optional().nullable(),
-    isSlabType: z.boolean().default(false),
+    isSlabType: z.boolean().optional(),
     singleUnitPrice: z.number().optional().nullable(),
     bundlePrice: z.number().optional().nullable(),
     reorderQuantity: z.number().optional().nullable(),

@@ -26,6 +26,9 @@ export const PERMISSIONS = {
     DELIVERIES: {
         value: "perm_0d8e1f3g",
     },
+    MY_DELIVERIES: {
+        value: "perm_6m8y2d4l",
+    },
     SALES: {
         value: "perm_6h5i9j2k",
     },

@@ -6,6 +6,7 @@ import * as productRepository from "../repositories/product.repository";
 import * as slabRepository from "../repositories/slab.repository";
 import * as inventoryProductRepository from "../repositories/inventoryProduct.repository";
 import * as ledgerAccountRepository from "../repositories/ledgerAccount.repository";
+import * as productSubCategoryRepository from "../repositories/productSubCategory.repository";
 import { DEFAULT_LEDGER_ACCOUNT_KEYS } from "../constants/coa";
 import _ from "lodash";
 import * as XLSX from "xlsx";
@@ -19,6 +20,22 @@ import { AUDIT_EVENTS } from "../constants/auditEvents";
 // Create a new product.
 export const addProduct = async (productData: any, userId: number, clientId: number) => {
   return await withAuditEvent(AUDIT_EVENTS.PRODUCT_CREATE, async ({ transaction }) => {
+    if (!productData.subCategoryId) {
+      throw new AppError("Subcategory (subCategoryId) is required", 400);
+    }
+
+    const subCategory: any = await productSubCategoryRepository.getProductSubCategoryById(
+      Number(productData.subCategoryId),
+      clientId,
+      transaction
+    );
+
+    if (!subCategory) {
+      throw new AppError("Invalid subcategory for this client", 400);
+    }
+
+    const isSlabType = Boolean(subCategory.getDataValue("isSlabType"));
+
     // Get ledger account for finished goods.
     const ledgerAccountForFinishedGoods: any = await ledgerAccountRepository.getLedgerAccountByFilter({
       key: DEFAULT_LEDGER_ACCOUNT_KEYS.FINISHED_GOODS,
@@ -35,9 +52,13 @@ export const addProduct = async (productData: any, userId: number, clientId: num
       clientId,
     });
 
-    // Append created by and updated by as userId
+    const { categoryId: _categoryId, isSlabType: _ignoredIsSlabType, ...cleanProductData } = productData;
+
+    // Append created by and updated by as userId; always derive isSlabType from subcategory
     return await productRepository.createProduct({
-      ...productData,
+      ...cleanProductData,
+      subCategoryId: Number(productData.subCategoryId),
+      isSlabType,
       createdBy: userId,
       updatedBy: userId,
       inventoryLinkAccountId: ledgerAccountForFinishedGoods.id,
@@ -112,9 +133,26 @@ export const fetchProductsDataByTabs = async (tab: string, productId: number) =>
 };
 
 // Update product details
-export const modifyProduct = async (productId: number, updateData: any, userId: number) => {
+export const modifyProduct = async (productId: number, updateData: any, userId: number, clientId: number) => {
   return await withAuditEvent(AUDIT_EVENTS.PRODUCT_UPDATE, async ({ transaction }) => {
-    const updatedProduct = await productRepository.updateProduct(productId, updateData, userId, transaction);
+    const { categoryId: _categoryId, isSlabType: _ignoredIsSlabType, ...cleanUpdateData } = updateData;
+
+    if (cleanUpdateData.subCategoryId !== undefined && cleanUpdateData.subCategoryId !== null) {
+      const subCategory: any = await productSubCategoryRepository.getProductSubCategoryById(
+        Number(cleanUpdateData.subCategoryId),
+        clientId,
+        transaction
+      );
+
+      if (!subCategory) {
+        throw new AppError("Invalid subcategory for this client", 400);
+      }
+
+      cleanUpdateData.subCategoryId = Number(cleanUpdateData.subCategoryId);
+      cleanUpdateData.isSlabType = Boolean(subCategory.getDataValue("isSlabType"));
+    }
+
+    const updatedProduct = await productRepository.updateProduct(productId, cleanUpdateData, userId, transaction);
     if (!updatedProduct) throw new AppError("Product not found or update failed", 400);
     return updatedProduct;
   });

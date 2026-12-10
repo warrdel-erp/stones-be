@@ -7,6 +7,8 @@ import * as accountService from "./account.service";
 import { sequelize } from "../config/database";
 import * as clientRepository from "../repositories/client.repository";
 import * as locationRepository from "../repositories/location.repository";
+import * as roleRepository from "../repositories/role.repository";
+import { USER_ROLES } from "../constants/tableTypes";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
 
@@ -89,6 +91,17 @@ export const registerUser = async (userData: UserRegistrationData) => {
   });
 };
 
+const resolveLegacyRoleFromRoleId = async (roleId: number, clientId?: number): Promise<string> => {
+  const roleRecord: any = await roleRepository.getRoleById(roleId);
+  if (!roleRecord) {
+    throw new AppError("Selected role not found", 400);
+  }
+  if (clientId && roleRecord.clientId !== null && roleRecord.clientId !== clientId) {
+    throw new AppError("Selected role does not belong to this company", 403);
+  }
+  return roleRecord.systemRoleKey === "DRIVER" ? USER_ROLES.DRIVER : USER_ROLES.ADMIN;
+};
+
 // Create User by Authenticated Account
 export const createUserByAccount = async (
   userData: CreateUserByAccountData,
@@ -139,6 +152,15 @@ export const createUserByAccount = async (
       transaction
     );
 
+    // Resolve role and roleId consistently
+    let resolvedRole = userData.role || USER_ROLES.ADMIN;
+    let resolvedRoleId = userData.roleId || (resolvedRole === USER_ROLES.DRIVER ? 2 : 1);
+
+    if (userData.roleId) {
+      resolvedRole = await resolveLegacyRoleFromRoleId(userData.roleId, userData.clientId);
+      resolvedRoleId = userData.roleId;
+    }
+
     // Create user
     const user = await userRepository.createUser(
       {
@@ -150,9 +172,9 @@ export const createUserByAccount = async (
         accountId: account.getDataValue("id"),
         defaultLocationId: userData.defaultLocationId,
         createdById: createdByAccountId,
-        role: userData.role || "admin",
-        roleId: userData.roleId || (userData.role === "driver" ? 2 : 1),
-        locationScope: userData.locationScope || (userData.role === "driver" ? "location" : "company"),
+        role: resolvedRole,
+        roleId: resolvedRoleId,
+        locationScope: userData.locationScope || (resolvedRole === USER_ROLES.DRIVER ? "location" : "company"),
       } as any,
       transaction
     );
@@ -302,9 +324,14 @@ export const fetchAllUsers = async (page: number, limit: number, search?: string
 };
 
 // Update User
-export const modifyUser = async (id: number, updateData: any) => {
+export const modifyUser = async (id: number, updateData: any, clientId?: number) => {
   return await withAuditEvent(AUDIT_EVENTS.USER_UPDATE, async ({ transaction }) => {
-    const updatedUser = await userRepository.updateUser(id, updateData, transaction);
+    const payload = { ...updateData };
+    if (payload.roleId !== undefined && payload.roleId !== null) {
+      payload.role = await resolveLegacyRoleFromRoleId(Number(payload.roleId), clientId);
+    }
+
+    const updatedUser = await userRepository.updateUser(id, payload, transaction);
     if (!updatedUser) throw new AppError("User not found or update failed", 400);
     return updatedUser;
   });

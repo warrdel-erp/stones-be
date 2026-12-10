@@ -1,9 +1,9 @@
-import { NextFunction, Request, Response } from "express";
-import catchAsync from "../helper/asyncCatch";
-import * as userService from "../services/user.service";
-import { SuccessResponse } from "../helper/response";
+import { Request, Response } from "express";
 import { AppError } from "../helper/appError";
+import catchAsync from "../helper/asyncCatch";
+import { SuccessResponse } from "../helper/response";
 import { AuthRequest } from "../middleware/authMiddleware";
+import * as userService from "../services/user.service";
 
 export const registerUserHandler = catchAsync(async (req: Request, res: Response) => {
   const user = await userService.registerUser(req.body);
@@ -70,7 +70,7 @@ export const getAllUsersController = catchAsync(async (req: Request, res: Respon
   });
 });
 
-export const updateUserController = catchAsync(async (req: Request, res: Response) => {
+export const updateUserController = catchAsync(async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
   const updateData = req.body;
 
@@ -78,7 +78,7 @@ export const updateUserController = catchAsync(async (req: Request, res: Respons
     return res.status(400).json({ success: false, message: "Email and mobile number cannot be updated" });
   }
 
-  const updatedUser = await userService.modifyUser(Number(id), updateData);
+  const updatedUser = await userService.modifyUser(Number(id), updateData, req.user?.clientId);
 
   if (!updatedUser) {
     return res.status(404).json({ success: false, message: "User not found" });
@@ -134,7 +134,7 @@ export const createUserByAccountController = catchAsync(async (req: AuthRequest,
     throw new AppError("User not authenticated", 401);
   }
 
-  const { username, userid, email, password, phone, defaultLocationId, role } = req.body;
+  const { username, userid, email, password, phone, defaultLocationId, role, roleId, locationScope } = req.body;
 
   const user = await userService.createUserByAccount(
     {
@@ -146,6 +146,8 @@ export const createUserByAccountController = catchAsync(async (req: AuthRequest,
       clientId,
       defaultLocationId,
       role,
+      roleId,
+      locationScope,
     },
     accountId
   );

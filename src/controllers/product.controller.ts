@@ -81,8 +81,9 @@ export const getProductsTabsData = catchAsync(async (req: Request, res: Response
 export const updateProductById = catchAsync(async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
   const userId = req.user?.id;
+  const clientId = req.user?.clientId;
 
-  const updatedProduct = await productService.modifyProduct(Number(id), req.body, userId!);
+  const updatedProduct = await productService.modifyProduct(Number(id), req.body, userId!, clientId!);
 
   return SuccessResponse(res, 200, "Product updated successfully", updatedProduct);
 });

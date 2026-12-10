@@ -6,14 +6,17 @@ import {
     driverStartDelivery,
     driverCompleteDelivery
 } from "../controllers/driverDelivery.controller";
-import { authenticateUser } from "../middleware/authMiddleware";
+import { authenticateUser, requirePermission } from "../middleware/authMiddleware";
+import { PERMISSIONS } from "../constants/permissions";
 
 const router = Router();
 
-router.get("/", authenticateUser, getDriverDeliveries);
-router.get("/current", authenticateUser, getDriverCurrentDeliveries);
-router.get("/completed", authenticateUser, getDriverCompletedDeliveries);
-router.put("/:deliveryId/start", authenticateUser, driverStartDelivery);
-router.put("/:deliveryId/complete", authenticateUser, driverCompleteDelivery);
+router.use(authenticateUser, requirePermission(PERMISSIONS.MY_DELIVERIES.value));
+
+router.get("/", getDriverDeliveries);
+router.get("/current", getDriverCurrentDeliveries);
+router.get("/completed", getDriverCompletedDeliveries);
+router.put("/:deliveryId/start", driverStartDelivery);
+router.put("/:deliveryId/complete", driverCompleteDelivery);
 
 export default router;
