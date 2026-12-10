@@ -38,6 +38,9 @@ export const PERMISSIONS = {
     USERS: {
         value: "perm_a1b2c3d4",
     },
+    MANAGE_LOCATIONS: {
+        value: "perm_4l8c2n6m",
+    },
     TRUCKS: {
         value: "perm_5t7u9v1w",
     },

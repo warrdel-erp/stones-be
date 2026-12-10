@@ -52,13 +52,6 @@ export const createLocationSchema = z.object({
 export type CreateLocationInput = z.infer<typeof createLocationSchema>;
 
 export const updateLocationSchema = z.object({
-    locationName: z.preprocess(
-        (val) => (typeof val === 'string' ? val.trim() : val),
-        z.string({
-            invalid_type_error: 'Location name must be a string',
-        }).min(1, 'Location name cannot be empty')
-    ).optional(),
-
     contactName: z.preprocess(
         (val) => (typeof val === 'string' ? val.trim() : val),
         z.string({
@@ -79,7 +72,7 @@ export const updateLocationSchema = z.object({
             invalid_type_error: 'Contact email must be a string',
         }).email('Invalid email format')
     ).optional(),
-});
+}).strict('Location code, name, address, and map coordinates cannot be modified');
 
 export type UpdateLocationInput = z.infer<typeof updateLocationSchema>;
 

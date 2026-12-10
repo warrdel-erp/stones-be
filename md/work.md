@@ -877,5 +877,6 @@ Email notification.
 5. bin should be sorted in create product.
 6. what is working on safety stock in create products.
 7. data is not visible in customer listing.
+8. test SO invoice with services.
 
 ---

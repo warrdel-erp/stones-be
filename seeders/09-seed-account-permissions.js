@@ -15,6 +15,7 @@ module.exports = {
       "perm_6h5i9j2k", // SALES
       "perm_3l7m4n8p", // PURCHASE
       "perm_a1b2c3d4", // USERS
+      "perm_4l8c2n6m", // MANAGE_LOCATIONS
       "perm_9k2j5h1g", // PERMISSION_MANAGEMENT
       "perm_5t7u9v1w", // TRUCKS
       "perm_3d5f7g9h", // CREDIT_DEBIT_NOTE

@@ -23,6 +23,22 @@ export const updateVendorById = async (id: number, data: any, transaction?: Tran
   return updatedVendor;
 };
 
+// Update Vendor imageFileId (used upon S3 upload confirmation)
+export const updateVendorImageFileId = async (
+  vendorId: number,
+  imageFileId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.Vendor).update(
+    { imageFileId },
+    {
+      where: { id: vendorId },
+      transaction,
+      individualHooks: true,
+    }
+  );
+};
+
 // Get all vendors.
 export const getAllVendors = async (page: number, limit: number, filter?: any) => {
   const offset = (page - 1) * limit;
@@ -45,6 +61,10 @@ export const getAllVendors = async (page: number, limit: number, filter?: any) =
       },
       {
         association: "contacts"
+      },
+      {
+        association: "image",
+        attributes: ["id", "url", "s3Bucket", "s3Key"]
       }
     ],
     limit,
@@ -75,6 +95,10 @@ export const findVendorById = async (id: number, transaction?: Transaction) => {
       },
       {
         association: "contacts"
+      },
+      {
+        association: "image",
+        attributes: ["id", "url", "s3Bucket", "s3Key"]
       }
     ],
   });

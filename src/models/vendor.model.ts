@@ -164,6 +164,11 @@ const Vendor = sequelize.define(
       onUpdate: "CASCADE",
       onDelete: "RESTRICT",
     },
+    imageFileId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      comment: "Reference to the s3_files record for this vendor's image",
+    },
   },
   {
     tableName: "vendors",

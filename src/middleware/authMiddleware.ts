@@ -5,6 +5,8 @@ import * as userRepository from "../repositories/user.repository";
 import * as clientRepository from "../repositories/client.repository";
 import catchAsync from "../helper/asyncCatch";
 import { requestContext } from "../utils/requestContext";
+import { PermissionValue } from "../constants/permissions";
+import { getPermissionsByAccountId } from "../services/accountPermission.service";
 
 export interface AuthRequest extends Request {
   user?: {
@@ -143,3 +145,21 @@ export const authenticateUser = catchAsync(async (req: AuthRequest, res: Respons
   // If neither authentication succeeded
   throw new AppError("Invalid account type or user not found", 401);
 });
+
+export const requirePermission = (permission: PermissionValue) =>
+  catchAsync(async (req: AuthRequest, _res: Response, next: NextFunction) => {
+    if (!req.user) {
+      throw new AppError("User not authenticated", 401);
+    }
+
+    let permissions = req.user.permissions || [];
+    if (permissions.length === 0 && req.user.accountId) {
+      permissions = await getPermissionsByAccountId(req.user.accountId);
+    }
+
+    if (!permissions.includes(permission)) {
+      throw new AppError("You do not have permission to perform this action", 403);
+    }
+
+    next();
+  });

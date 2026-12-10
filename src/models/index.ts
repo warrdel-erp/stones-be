@@ -1147,6 +1147,10 @@ S3File.belongsTo(Account, { foreignKey: "uploadedById", as: "uploadedBy" });
 Customer.belongsTo(S3File, { foreignKey: "imageFileId", as: "image" });
 S3File.hasMany(Customer, { foreignKey: "imageFileId", as: "customers" });
 
+// Vendor-S3File association (vendor/supplier profile/logo image)
+Vendor.belongsTo(S3File, { foreignKey: "imageFileId", as: "image" });
+S3File.hasMany(Vendor, { foreignKey: "imageFileId", as: "vendors" });
+
 // Activity associations
 Client.hasMany(Activity, { foreignKey: "clientId", as: "activities" });
 Activity.belongsTo(Client, { foreignKey: "clientId", as: "client" });

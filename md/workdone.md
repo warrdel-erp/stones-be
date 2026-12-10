@@ -1330,3 +1330,5 @@ question
 1. LO can not be assigned partially to trucks.
 2. university curriculum subject mapping.
 3. change image upload structure for customer.
+4. image in supplier.
+5. change design of SO invoice.

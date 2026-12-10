@@ -28,6 +28,8 @@ import { sequelize } from "../config/database";
 import { WhereOptions } from "sequelize";
 import { PAYMENT_TERMS, SCOP } from "../constants";
 import * as paymentBillRepository from "../repositories/paymentBills.repository";
+import * as s3FileRepository from "../repositories/s3File.repository";
+import { generateSignedGetUrl } from "./s3File.service";
 import _ from "lodash";
 import * as vendorContactRepository from "../repositories/vendorContact.repository";
 import { COUNTRIES } from "../constants/countries";
@@ -134,6 +136,11 @@ export const registerVendor = async (vendorData: any, clientId: number) => {
 
     const ledgerAccount = await ledgerAccountRepository.createLedgerAccount(ledgerAccountData, transaction);
 
+    // If an S3 file was attached, mark it permanent (isTemp → false) within the same transaction
+    if (vendorData.imageFileId) {
+      await s3FileRepository.markS3FilePermanent(vendorData.imageFileId, transaction);
+    }
+
     return { vendor: newVendor, ledgerAccount };
   });
 };
@@ -153,6 +160,11 @@ export const updateVendor = async (id: number, data: any) => {
     const updatedVendor = await vendorRepository.updateVendorById(id, data, transaction);
     if (!updatedVendor) throw new AppError("Vendor not found or update failed", 400);
 
+    // If a new S3 file was attached, mark it permanent (isTemp → false)
+    if (data.imageFileId) {
+      await s3FileRepository.markS3FilePermanent(data.imageFileId, transaction);
+    }
+
     return updatedVendor;
   });
 };
@@ -161,33 +173,45 @@ export const updateVendor = async (id: number, data: any) => {
 export const fetchAllVendors = async (page: number, limit: number, filter?: WhereOptions) => {
   const vendors = await vendorRepository.getAllVendors(page, limit, filter);
 
-  vendors.vendors = vendors.vendors.map((vendor: any) => {
-    vendor = vendor.get({ plain: true });
-    vendor.vendorScope = SCOP.find((k) => k.id == vendor.vendorScope)?.value;
-    vendor.paymentTerms = PAYMENT_TERMS.find((k) => k.id == vendor.paymentTerms);
+  vendors.vendors = (await Promise.all(
+    vendors.vendors.map(async (vendor: any) => {
+      vendor = vendor.get({ plain: true });
+      vendor.vendorScope = SCOP.find((k) => k.id == vendor.vendorScope)?.value;
+      vendor.paymentTerms = PAYMENT_TERMS.find((k) => k.id == vendor.paymentTerms);
 
-    return vendor;
-  }) as any;
+      if (vendor.image?.s3Bucket && vendor.image?.s3Key) {
+        vendor.image.url = await generateSignedGetUrl(vendor.image.s3Bucket, vendor.image.s3Key);
+      }
+
+      return vendor;
+    })
+  )) as any;
 
   return vendors;
 };
 
 // Get vendor by id
 export const getVendorById = async (id: number) => {
-  let vendor: any = await vendorRepository.findVendorById(id);
+  const vendorRecord: any = await vendorRepository.findVendorById(id);
 
-  vendor = vendor.get({ plain: true })
-
-  if (!vendor) {
-    throw new Error("Vendor not found");
+  if (!vendorRecord) {
+    throw new AppError("Vendor not found", 404);
   }
+
+  const vendor = vendorRecord.get({ plain: true });
 
   // get payment terms constant data.
   vendor.paymentTerms = PAYMENT_TERMS.find((e) => e.id == vendor.paymentTerms);
 
-  vendor.ledgerAccount.subHeader = COA_SUB_HEADERS.find((k) => k.id == vendor.ledgerAccount.subHeaderId);
-  vendor.ledgerAccount.header = COA_HEADERS.find((k) => k.id == vendor.ledgerAccount.subHeader.parent_id);
-  vendor.ledgerAccount.ledgerType = COA_TYPES.find((k) => k.id == vendor.ledgerAccount.header.parent_id);
+  if (vendor.ledgerAccount) {
+    vendor.ledgerAccount.subHeader = COA_SUB_HEADERS.find((k) => k.id == vendor.ledgerAccount.subHeaderId);
+    vendor.ledgerAccount.header = COA_HEADERS.find((k) => k.id == vendor.ledgerAccount.subHeader?.parent_id);
+    vendor.ledgerAccount.ledgerType = COA_TYPES.find((k) => k.id == vendor.ledgerAccount.header?.parent_id);
+  }
+
+  if (vendor.image?.s3Bucket && vendor.image?.s3Key) {
+    vendor.image.url = await generateSignedGetUrl(vendor.image.s3Bucket, vendor.image.s3Key);
+  }
 
   return vendor;
 };
