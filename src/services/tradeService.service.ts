@@ -14,9 +14,15 @@ import { RETURN_STATUS } from "../models/return.model";
 import * as models from "../models";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { scoped } from "../utils/scoped";
+import { getServiceRateUnit } from "../utils/tradeService.util";
 
 export async function createTradeService(data: any, transaction?: Transaction) {
     const execute = async (tx: Transaction) => {
+        if (data.referenceType === TRADE_SERVICE_REFERENCE_TYPES.SIPL) {
+            throw new AppError("Services are not supported on SIPL.", 400);
+        }
+
         if (data.referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
             const packagingListInstance = await packagingListRepository.getPackagingListByIdSimple(data.referenceId, tx);
 
@@ -84,6 +90,19 @@ export async function createTradeService(data: any, transaction?: Transaction) {
 
             if (data.taxPercentage === undefined || data.taxPercentage === null) {
                 data.taxPercentage = salesOrder.taxId ? (SALES_TAX.find((e) => e.id == salesOrder.taxId)?.value || 0) : 0;
+            }
+        }
+
+        if (data.chargeType === "fixed") {
+            data.rateUnit = null;
+        } else if (!data.rateUnit && data.serviceId) {
+            const serviceRecord: any = await scoped(models.Service).findOne({
+                where: { id: data.serviceId },
+                transaction: tx,
+            });
+            if (serviceRecord) {
+                const plainService = serviceRecord.get ? serviceRecord.get({ plain: true }) : serviceRecord;
+                data.rateUnit = getServiceRateUnit(plainService);
             }
         }
 
@@ -171,6 +190,23 @@ export async function updateTradeService(id: number, data: any, transaction?: Tr
 
             if (!salesOrder) {
                 throw new AppError("Sales Order not found", 404);
+            }
+        }
+
+        const resolvedChargeType = data.chargeType ?? existingData.chargeType;
+        if (resolvedChargeType === "fixed") {
+            data.rateUnit = null;
+        } else if (data.rateUnit === undefined && (data.serviceId || data.chargeType === "variable")) {
+            const targetServiceId = data.serviceId ?? existingData.serviceId;
+            if (targetServiceId) {
+                const serviceRecord: any = await scoped(models.Service).findOne({
+                    where: { id: targetServiceId },
+                    transaction: tx,
+                });
+                if (serviceRecord) {
+                    const plainService = serviceRecord.get ? serviceRecord.get({ plain: true }) : serviceRecord;
+                    data.rateUnit = getServiceRateUnit(plainService);
+                }
             }
         }
 

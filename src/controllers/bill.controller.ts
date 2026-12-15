@@ -59,3 +59,18 @@ export const getLastBillAsPerSIPL = catchAsync(async (req: AuthRequest, res: Res
   const data = await billService.getLastBillAsPerSIPL(Number(siplId));
   SuccessResponse(res, 200, "Last bill as per SIPL fetched successfully.", data);
 });
+
+export const updateBill = catchAsync(async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+  const locationId = req.user?.defaultLocationId;
+
+  const data = await billService.updateBill(Number(id), req.body, Number(locationId));
+  SuccessResponse(res, 200, "Bill updated successfully.", data);
+});
+
+export const deleteBill = catchAsync(async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+
+  const data = await billService.deleteBill(Number(id));
+  SuccessResponse(res, 200, "Bill deleted successfully.", data);
+});

@@ -290,28 +290,40 @@ export const deleteSalesOrderProduct = async (soProductId: number) => {
 
     // If linked to a requirement line, update allocatedCount and status
     if (salesOrderProduct.requirementLineId) {
-      const remainingCount = await scoped(models.SalesOrderProduct).count({
-        where: {
-          requirementLineId: salesOrderProduct.requirementLineId,
-        },
-        transaction,
-      });
-
       const reqLine: any = await scoped(models.SalesOrderRequirementLine).findByPk(
         salesOrderProduct.requirementLineId,
         { transaction }
       );
 
       if (reqLine) {
+        let remainingAllocated = 0;
+        if (reqLine.unitType === "sqft") {
+          const remainingProducts = await scoped(models.SalesOrderProduct).findAll({
+            where: { requirementLineId: salesOrderProduct.requirementLineId },
+            attributes: ["receivingAreaSqFt"],
+            transaction,
+          });
+          remainingAllocated = Math.round(
+            remainingProducts.reduce((sum: number, p: any) => sum + (Number(p.receivingAreaSqFt) || 0), 0) * 100
+          ) / 100;
+        } else {
+          remainingAllocated = await scoped(models.SalesOrderProduct).count({
+            where: {
+              requirementLineId: salesOrderProduct.requirementLineId,
+            },
+            transaction,
+          });
+        }
+
         const required = Number(reqLine.requiredCount || 0);
         let status = "PENDING";
-        if (remainingCount >= required && required > 0) {
+        if (remainingAllocated >= required && required > 0) {
           status = "COMPLETE";
-        } else if (remainingCount > 0) {
+        } else if (remainingAllocated > 0) {
           status = "PARTIAL";
         }
         await scoped(models.SalesOrderRequirementLine).update(
-          { allocatedCount: remainingCount, status },
+          { allocatedCount: remainingAllocated, status },
           { where: { id: reqLine.id }, transaction, individualHooks: true }
         );
       }

@@ -36,6 +36,14 @@ export const findSIPLByIdSimple = async (id: number) => {
   return await models.SIPL.findByPk(id);
 };
 
+// Get SIPL by ID with tenant scoping
+export const findSIPLByIdScoped = async (id: number, transaction?: Transaction) => {
+  return await scoped(models.SIPL).findOne({
+    where: { id },
+    transaction,
+  });
+};
+
 
 
 // Get SIPL by ID

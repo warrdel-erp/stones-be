@@ -14,11 +14,14 @@ import * as productRepository from "../repositories/product.repository";
 import { AppError } from "../helper/appError";
 import { withAuditEvent } from "./audit.service";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { assertNotPastDate } from "../utils/date.util";
 
 /**
  * Service to create a Purchase Order along with internal and printable notes.
  */
 export const registerPurchaseOrder = async (poData: any, notesData: any, transaction?: Transaction) => {
+  assertNotPastDate(poData.expiryDate, "PO Expiry Date");
+
   const executeCreation = async (tx: Transaction) => {
     // Create purchase order
     const newPO: any = await poRepository.createPurchaseOrder(poData, tx);
@@ -433,7 +436,10 @@ export const updatePurchaseOrderService = async (purchaseOrderId: number, poData
     // Update PurchaseOrder fields
     const poUpdateData: any = {};
     if (poData.poDate) poUpdateData.poDate = poData.poDate;
-    if (poData.expiryDate) poUpdateData.expiryDate = poData.expiryDate;
+    if (poData.expiryDate) {
+      assertNotPastDate(poData.expiryDate, "PO Expiry Date");
+      poUpdateData.expiryDate = poData.expiryDate;
+    }
     if (poData.etaDate !== undefined) poUpdateData.etaDate = poData.etaDate;
     if (poData.locationId) poUpdateData.locationId = poData.locationId;
     if (poData.shipmentLocationId) poUpdateData.shipmentLocationId = poData.shipmentLocationId;

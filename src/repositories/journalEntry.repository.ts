@@ -157,4 +157,19 @@ export const getFinalAmountForLedger = async (ledgerId: number) => {
   });
 
   return Number(result.netAmount) || 0;
-}
+};
+
+export const deleteByReference = async (
+  referenceType: string,
+  referenceId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.JournalEntry).destroy({
+    where: {
+      referenceType,
+      referenceId,
+    },
+    transaction,
+    individualHooks: true,
+  });
+};

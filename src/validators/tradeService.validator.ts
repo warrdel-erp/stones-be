@@ -12,7 +12,7 @@ export const createTradeServiceSchema = z.object({
     }).int("Reference ID must be an integer").positive("Reference ID must be positive"),
     quantity: z.number({
         invalid_type_error: "Quantity must be a number",
-    }).int("Quantity must be an integer").positive("Quantity must be positive").optional().default(1),
+    }).positive("Quantity must be positive").optional().default(1),
     price: z.number({
         required_error: "Price is required",
         invalid_type_error: "Price must be a number",
@@ -29,9 +29,12 @@ export const createTradeServiceSchema = z.object({
 });
 
 export const updateTradeServiceSchema = z.object({
+    serviceId: z.number({
+        invalid_type_error: "Service ID must be a number",
+    }).int("Service ID must be an integer").positive("Service ID must be positive").optional(),
     quantity: z.number({
         invalid_type_error: "Quantity must be a number",
-    }).int("Quantity must be an integer").positive("Quantity must be positive").optional(),
+    }).positive("Quantity must be positive").optional(),
     price: z.number({
         invalid_type_error: "Price must be a number",
     }).positive("Price must be positive").optional(),
@@ -39,7 +42,7 @@ export const updateTradeServiceSchema = z.object({
     applyToCustomer: z.boolean().optional(),
     taxPercentage: z.number().min(0).optional(),
     appliedTo: z.string().optional(),
-    rateUnit: z.string().optional(),
+    rateUnit: z.string().nullable().optional(),
 });
 
 export type CreateTradeServiceInput = z.infer<typeof createTradeServiceSchema>;

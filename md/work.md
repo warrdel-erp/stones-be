@@ -868,15 +868,21 @@ Email notification.
 4. Show status of stages in SO.
 5. sonarqube
 
----
-
-1. Remove extra "Account receivable” parent account.
-2. In SIPL disable AI option before file upload and preview file also.
-3. In Payment all entities should be clickable.
-4. Show account creation in UI like for customer. (Background process should visible.)
-5. bin should be sorted in create product.
-6. what is working on safety stock in create products.
-7. data is not visible in customer listing.
-8. test SO invoice with services.
+6. Remove extra "Account receivable” parent account.
+7. In SIPL disable AI option before file upload and preview file also.
+8. In Payment all entities should be clickable.
+9. Show account creation in UI like for customer. (Background process should visible.)
+10. bin should be sorted in create product.
+11. what is working on safety stock in create products.
+12. data is not visible in customer listing.
+13. test SO invoice with services.
 
 ---
+
+2.  Cash bank is not being selected in customer payment.
+3.  Truck is active on partial delivery mapping. [ask-Rajesh]
+4.  Create a permission for showing inventoryProduct cost & profit-loss.
+5.  during invoicing if there is any SOproduct which is not having services but others are then show a warning.(should I do this because now we're showing separate service for separate product) ????
+6.  on http://localhost:3000/salesInvoiceDetail/214/all/44
+    1.  exp.delivery date in incorrect. [how-to-select-exp-delivery-date-during-invoicing-as-invoice-does-not-have-delivery]
+7.  in SO Total order value is changing based on tab changes.

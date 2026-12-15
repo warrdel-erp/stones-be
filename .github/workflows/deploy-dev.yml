@@ -68,6 +68,7 @@ jobs:
             sudo docker run \
               --network host \
               --env-file /home/support/envs/.stone.be.dev.env \
+              -v stone_erp_dev_logs:/app/logs \
               -d \
               --name stone-erp-be-dev \
               --restart unless-stopped \

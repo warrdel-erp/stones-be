@@ -1332,3 +1332,41 @@ question
 3. change image upload structure for customer.
 4. image in supplier.
 5. change design of SO invoice.
+6. user profile better view
+7. API tracking in stone as in univ
+
+---
+
+1. Increase width of columns in tables.
+2. remove column from SO list -> customer PO.
+3. in edit SO we're getting COD by default irrespective of selection in create SO.
+4. in SO add product selection based on total Area (nearest large area).
+5. in SO services give Edit button.
+6. on http://localhost:3000/salesOrder/214/packagingList/add remove "description" column from product line table.
+7. Exp. date can not be older at all places.
+8. services in LO creation should be as in PL in both direct or from PL. and edit option also for services
+9. in LO details page showing Tax as 0%
+10. calculation of services in SO is as per their given unit (like per SF).
+11. edit services in LO and During invoicing.
+12. service sowing for individual product in SO invoice.
+13. in http://localhost:3000/salesOrder/214?stage=PICK_LIST_LOADING remove "invoice" column from PL/LO lists
+14. on http://localhost:3000/salesInvoiceDetail/214/all/44
+    1. also showing "receiving quantity" and "Total Remeasure Qty" as "233.34true"
+    2. change "Delivery Status" to "status"
+15. service charge is incorrect in SO summary (not showing as per their unit calcs).
+16. shipping location name is not visible on info hover in create PO.
+17. show Generic & Slab type in list of product everywhere in dropdown.
+18. remove services from PO.
+19. edit delete option in freight bills.
+20. unit freight is wrong calculated in PO.
+21. landed cost is being calculated wrong in SIPL.
+22. auto vender selection in supplier payment.
+23. remove unnecessary columns from supplier payment page.
+24. PDF splitting error on stage & prod.
+
+---
+
+question--
+
+1. how to select slabs by area (like smallest first or largest first or date wise or nearest largest between all possible combinations) (write now it is selecting by sorting of bundles)
+2.

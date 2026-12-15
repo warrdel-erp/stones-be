@@ -12,8 +12,66 @@ import { scoped } from "../utils/scoped";
 import { SALES_TAX, INVENTORY_ITEM_STATUS } from "../constants";
 import { SALE_ORDER_PRODUCT_STAGES, SALES_ORDER_STATUS } from "../constants/tableTypes";
 import { isSalesOrderClosed } from "../utils/salesOrder.util";
+import _ from "lodash";
 import { withAuditEvent } from "./audit.service";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { selectSlabsForRequirement } from "../utils/slabAllocation.util";
+
+export const previewRequirementAllocation = async (
+  salesOrderId: number,
+  clientId: number,
+  payload: {
+    productId: number;
+    unitType: "slabs" | "sqft";
+    requiredCount: number;
+    minLength?: number;
+    minWidth?: number;
+    autoAllocate?: boolean;
+    inventoryProductIds?: number[];
+  },
+  locationId?: number
+) => {
+  const so: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId);
+  if (!so) throw new AppError("Sales Order not found", 404);
+  if (so.clientId !== clientId) throw new AppError("Unauthorized access to Sales Order", 403);
+
+  const locId = locationId || so.locationId;
+
+  const availableInventoryAll = await getAvailableInventoryProductsForProduct(
+    payload.productId,
+    clientId,
+    undefined,
+    locId,
+    payload.minLength,
+    payload.minWidth
+  );
+
+  const availableInventory = availableInventoryAll.filter(
+    (inv: any) => inv.status === INVENTORY_ITEM_STATUS.IN_INVENTORY
+  );
+
+  const selection = selectSlabsForRequirement({
+    sortedAvailableInventory: availableInventory as any[],
+    unitType: payload.unitType,
+    requiredCount: Number(payload.requiredCount),
+    manuallySelectedIds: payload.inventoryProductIds,
+    autoAllocate: payload.autoAllocate !== false,
+  });
+
+  return {
+    unitType: selection.unitType,
+    requested: selection.requested,
+    selectedSlabsCount: selection.selectedSlabsCount,
+    selectedAreaSqFt: selection.selectedAreaSqFt,
+    availableSlabsCount: selection.availableSlabsCount,
+    availableAreaSqFt: selection.availableAreaSqFt,
+    difference: selection.difference,
+    isShortfall: selection.isShortfall,
+    isOverAllocated: selection.isOverAllocated,
+    isExactMatch: selection.isExactMatch,
+    selectedSlabs: selection.selectedSlabs,
+  };
+};
 
 export const addRequirementLine = async (
   salesOrderId: number,
@@ -41,11 +99,11 @@ export const addRequirementLine = async (
 
     const locId = locationId || so.locationId;
 
-    // 1. Find active available inventory products
+    // 1. Find active available inventory products (sorted alphanumerically by lot, block, combinedNumber)
     const availableInventoryAll = await getAvailableInventoryProductsForProduct(
       payload.productId,
       clientId,
-      50,
+      undefined,
       locId,
       payload.minLength,
       payload.minWidth,
@@ -59,7 +117,20 @@ export const addRequirementLine = async (
       throw new AppError("No matching inventory found for the specified conditions.", 400);
     }
 
-    // 2. Create requirement line
+    // 2. Select slabs using the shared allocation selector (handles both 'slabs' and 'sqft' modes)
+    const selection = selectSlabsForRequirement({
+      sortedAvailableInventory: availableInventory as any[],
+      unitType: payload.unitType,
+      requiredCount: Number(payload.requiredCount),
+      manuallySelectedIds: payload.inventoryProductIds,
+      autoAllocate: payload.autoAllocate !== false,
+    });
+
+    if (payload.unitType === "sqft" && selection.selectedSlabsCount === 0 && payload.autoAllocate !== false) {
+      throw new AppError("No available slabs with valid area dimensions found for the specified conditions.", 400);
+    }
+
+    // 3. Create requirement line
     const requirement: any = await salesOrderRequirementRepository.createRequirementLine(
       {
         clientId,
@@ -78,11 +149,10 @@ export const addRequirementLine = async (
       transaction
     );
 
-    let allocatedCount = 0;
+    let allocatedSlabsCount = 0;
+    let allocatedAreaSqFt = 0;
     const needed = Number(payload.requiredCount);
     const taxPercentage = so.taxId ? (SALES_TAX.find((e) => e.id == so.taxId)?.value || 0) : 0;
-    const manuallySelectedIds = payload.inventoryProductIds || [];
-    const shouldAutoAllocate = payload.autoAllocate !== false;
 
     // Helper to allocate a specific inventory product
     const allocateProduct = async (inv: any) => {
@@ -120,26 +190,15 @@ export const addRequirementLine = async (
         transaction
       );
 
-      allocatedCount += 1;
+      allocatedSlabsCount += 1;
+      allocatedAreaSqFt = _.round(allocatedAreaSqFt + (Number(receivingAreaSqFt) || 0), 2);
     };
 
-    // 1. First allocate manually selected ones
-    for (const inv of availableInventory) {
-      if (allocatedCount >= needed) break;
-      if (manuallySelectedIds.includes(inv.id)) {
-        await allocateProduct(inv);
-      }
+    for (const inv of selection.selectedInventory) {
+      await allocateProduct(inv);
     }
 
-    // 2. Then auto allocate the rest if requested
-    if (shouldAutoAllocate) {
-      for (const inv of availableInventory) {
-        if (allocatedCount >= needed) break;
-        if (!manuallySelectedIds.includes(inv.id)) {
-          await allocateProduct(inv);
-        }
-      }
-    }
+    const allocatedCount = payload.unitType === "sqft" ? allocatedAreaSqFt : allocatedSlabsCount;
 
     // 4. Calculate requirement status
     let status = "PENDING";
@@ -301,7 +360,22 @@ export const updateRequirementAllocations = async (
     }
 
     // Update requirement count and status
-    const newAllocatedCount = requestedIds.length;
+    let newAllocatedCount = requestedIds.length;
+    if (requirement.unitType === "sqft") {
+      const updatedProducts = await scoped(models.SalesOrderProduct).findAll({
+        where: {
+          salesOrderId,
+          requirementLineId: requirementId,
+          clientId,
+        },
+        attributes: ["receivingAreaSqFt"],
+        transaction,
+      });
+      newAllocatedCount = _.round(
+        updatedProducts.reduce((sum: number, p: any) => sum + (Number(p.receivingAreaSqFt) || 0), 0),
+        2
+      );
+    }
     const needed = Number(requirement.requiredCount || 0);
 
     let status = "PENDING";

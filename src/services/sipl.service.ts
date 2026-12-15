@@ -19,13 +19,12 @@ import { PAYMENT_TERMS, INVENTORY_ITEM_STATUS } from "../constants";
 import { randomId, sumDecimal, isSIPLLocked } from "../helper";
 import * as genericProductRepository from "../repositories/genericProduct.repository";
 import * as productRepository from "../repositories/product.repository";
-import * as tradeServiceService from "../services/tradeService.service";
 import * as s3FileService from "../services/s3File.service";
-import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
 import _ from "lodash";
 import * as decimal from "../helper/decimal";
 import { withAuditEvent } from "../utils/auditContext";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { assertNotPastDate } from "../utils/date.util";
 import {
   decimalAdd,
   decimalDivide,
@@ -101,6 +100,8 @@ export const receiveInventory = async (siplId: number, receivedDate: string, cli
 
 // Create SIPL
 export async function createSIPLService(siplData: any, locationId: number, transaction?: Transaction) {
+  assertNotPastDate(siplData.expiryDate, "PO Expiry Date");
+
   const execute = async (tx: Transaction) => {
     const combinedSiplKeys = await siplRepository.getCombinedSIPlNumber(siplData, tx);
 
@@ -108,20 +109,6 @@ export async function createSIPLService(siplData: any, locationId: number, trans
     let sipl: any = await siplRepository.createSIPL({ ...siplData, ...combinedSiplKeys }, tx);
 
     sipl = sipl.get({ plain: true });
-
-    // Create trade services for SIPL if they exist
-    // --------------------
-    if (Array.isArray(siplData.services) && siplData.services.length) {
-      await tradeServiceService.createMultipleTradeServices(
-        siplData.services,
-        TRADE_SERVICE_REFERENCE_TYPES.SIPL,
-        sipl.id,
-        siplData.clientId,
-        "purchase",
-        tx
-      );
-    }
-    // --------------------
 
     let container;
     if (siplData.container) {
@@ -511,14 +498,15 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
   );
 
 
-  // Calculate total area of slabs that received.
-  const totalReceivingQuantity = Number(
-    siplData.siplProducts
-      .reduce(
-        (sum: number, siplProduct: any) =>
-          sum + sumDecimal(siplProduct.slabs, "receivedSqrFt"),
-        0
-      )
+  // Calculate total received quantity across all products (slabs receivedSqrFt + generic products count).
+  const totalReceivingQuantity = siplData.siplProducts.reduce(
+    (sum: number, siplProduct: any) => {
+      const productReceivedQty = siplProduct.requestedPurchaseProduct?.product?.isSlabType
+        ? sumDecimal(siplProduct.slabs, "receivedSqrFt")
+        : (siplProduct.genericProducts?.length || 0);
+      return decimal.decimalAdd(sum, productReceivedQty);
+    },
+    0
   );
 
   // Fetch credit notes
@@ -538,9 +526,9 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
   const totalAmountBeforeNotes = sumDecimal([totalProductsAmount, totalTradeServicesAmount, totalBillsCharges]);
   const totalAmount = Number(decimal.decimalAdd(decimal.decimalSubtract(totalAmountBeforeNotes, totalCreditNotesAmount), totalDebitNotesAmount));
 
-  // change unit bill price calcs using decimal as well.
-  const unitBillPrice = decimalDivide(totalBillsCharges, totalQuantity);
-  const unitServicePrice = decimalDivide(totalTradeServicesAmount, totalQuantity);
+  // Unit freight (D / B) is based on total received quantity across the SIPL.
+  const unitBillPrice = totalReceivingQuantity > 0 ? decimalDivide(totalBillsCharges, totalReceivingQuantity) : 0;
+  const unitServicePrice = totalQuantity > 0 ? decimalDivide(totalTradeServicesAmount, totalQuantity) : 0;
   const netNoteEffect = decimal.decimalSubtract(totalCreditNotesAmount, totalDebitNotesAmount);
   const unitCreditNotePrice = totalQuantity > 0 ? decimalDivide(netNoteEffect, totalQuantity) : 0;
 
@@ -566,9 +554,29 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
 
     const unitCost = siplProduct.unitPrice;
 
-    // Total unit charge is self unit charge + bill charge per unit area.
-    let landedUnitCost = decimal.decimalSum([Number(unitCost), Number(unitBillPrice), Number(unitServicePrice)]);
-    landedUnitCost = Number(decimal.decimalSubtract(landedUnitCost, Number(unitCreditNotePrice)));
+    // Net unit cost (C = A / B): total billed product cost divided by received quantity.
+    const netUnitCost =
+      totalReceivedQuantity > 0
+        ? decimalDivide(totalSIPLProductPrice, totalReceivedQuantity)
+        : 0;
+
+    // Allocated freight for this product based on its share of received quantity (D_i = D * B_i / B_total).
+    const totalFreight =
+      totalReceivingQuantity > 0 && totalReceivedQuantity > 0
+        ? decimalDivide(decimalMultiply(totalBillsCharges, totalReceivedQuantity), totalReceivingQuantity)
+        : 0;
+
+    // Unit freight (E = D / B) for this product.
+    const unitFreight = totalReceivedQuantity > 0 ? unitBillPrice : 0;
+
+    // Total landed unit cost (F = C + E), adjusted by any trade services and credit/debit notes.
+    let landedUnitCost =
+      totalReceivedQuantity > 0
+        ? decimal.decimalSum([Number(netUnitCost), Number(unitFreight), Number(unitServicePrice)])
+        : 0;
+    if (totalReceivedQuantity > 0) {
+      landedUnitCost = Number(decimal.decimalSubtract(landedUnitCost, Number(unitCreditNotePrice)));
+    }
 
     let data: object = {}
 
@@ -587,8 +595,11 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
 
         totalPrice: totalSIPLProductPrice,
         totalPackagingPrice,
+        totalFreight,
+        unitFreight,
 
         unitCost,
+        netUnitCost,
         landedUnitCost,
       };
     } else {
@@ -605,11 +616,14 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
         totalSlabs: siplProduct.slabs.length,
         totalPrice: totalSIPLProductPrice,
         totalPackagingPrice,
+        totalFreight,
+        unitFreight,
 
         totalReceivedArea: totalReceivedQuantity,
         totalPackagingArea: totalPackagingAreaPerProduct,
 
         unitCost,
+        netUnitCost,
         landedUnitCost,
       };
     }

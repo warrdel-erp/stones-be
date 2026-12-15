@@ -259,7 +259,7 @@ export const getLoadingOrderById = async (id: number) => {
             { association: "createdBy", include: ["user"] },
             {
               association: "customer",
-              attributes: ["id", "name", "salesTax"],
+              attributes: ["id", "name", "salesTaxId", "salesTax"],
               include: [
                 {
                   association: "addresses",
@@ -286,7 +286,7 @@ export const getLoadingOrderById = async (id: number) => {
               include: [
                 {
                   association: "customer",
-                  attributes: ["id", "name", "salesTax"],
+                  attributes: ["id", "name", "salesTaxId", "salesTax"],
                   include: [
                     {
                       association: "addresses",

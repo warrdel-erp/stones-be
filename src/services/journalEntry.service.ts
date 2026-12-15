@@ -686,7 +686,7 @@ export async function createJournalEntriesForTradeServicesOfPackagingList(packag
 
     const serviceAmount = tradeService.chargeType === "fixed"
       ? Number(tradeService.price)
-      : (Number(tradeService.quantity) || 1) * Number(tradeService.price);
+      : decimal.decimalMultiply(Number(tradeService.quantity) || 0, Number(tradeService.price) || 0);
 
     await journalEntryRepository.create({
       amount: serviceAmount,
@@ -750,7 +750,7 @@ export async function createJournalEntriesForTradeServicesOfLoadingOrder(loading
 
     const serviceAmount = tradeService.chargeType === "fixed"
       ? Number(tradeService.price)
-      : (Number(tradeService.quantity) || 1) * Number(tradeService.price);
+      : decimal.decimalMultiply(Number(tradeService.quantity) || 0, Number(tradeService.price) || 0);
 
     await journalEntryRepository.create({
       amount: serviceAmount,

@@ -11,6 +11,19 @@ export const getRequirements = catchAsync(async (req: AuthRequest, res: Response
   return SuccessResponse(res, 200, "Requirements fetched successfully", data);
 });
 
+export const previewRequirementAllocation = catchAsync(async (req: AuthRequest, res: Response) => {
+  const salesOrderId = req.params.salesOrderId;
+  const clientId = Number(req.user?.clientId);
+  const locationId = Number(req.user?.defaultLocationId);
+  const data = await salesOrderRequirementService.previewRequirementAllocation(
+    Number(salesOrderId),
+    clientId,
+    req.body,
+    locationId
+  );
+  return SuccessResponse(res, 200, "Allocation preview calculated successfully", data);
+});
+
 export const addRequirementLine = catchAsync(async (req: AuthRequest, res: Response) => {
   const salesOrderId = req.params.salesOrderId;
   const clientId = Number(req.user?.clientId);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DELIVERY_TYPES } from "../constants/tableTypes";
+import { isDateInPast } from "../utils/date.util";
 
 export const createSalesOrderSchema = z.object({
   customerId: z.number({ required_error: "Customer is required" }).int(),
@@ -11,10 +12,18 @@ export const createSalesOrderSchema = z.object({
   soDate: z.string().optional(),
   customerPo: z.string().optional().nullable(),
   customerPoDate: z.string().optional().nullable(),
-  expDeliveryDate: z.string().optional().nullable(),
+  expDeliveryDate: z
+    .string()
+    .optional()
+    .nullable()
+    .refine((val) => !val || !isDateInPast(val), {
+      message: "Expected Delivery Date cannot be older than today.",
+    }),
   deliveryNotes: z.string().optional().nullable(),
   paymentTermId: z.number().int().optional().nullable(),
+  paymentTerms: z.coerce.number().int().optional().nullable(),
   internalNote: z.string().optional().nullable(),
+  internalNotes: z.string().optional().nullable(),
   printableNote: z.string().optional().nullable(),
   discountPercentage: z.coerce.number().min(0).max(100).transform((v) => Math.round(v * 100) / 100).optional().nullable(),
 
@@ -43,7 +52,13 @@ export const updateSalesOrderSchema = z.object({
   shippingAddressId: z.number().int().optional().nullable(),
   customerPo: z.string().optional().nullable(),
   customerPoDate: z.string().optional().nullable(),
-  expDeliveryDate: z.string().optional().nullable(),
+  expDeliveryDate: z
+    .string()
+    .optional()
+    .nullable()
+    .refine((val) => !val || !isDateInPast(val), {
+      message: "Expected Delivery Date cannot be older than today.",
+    }),
   paymentTermId: z.number().int().optional().nullable(),
   deliveryNotes: z.string().optional().nullable(),
   internalNotes: z.string().optional().nullable(),

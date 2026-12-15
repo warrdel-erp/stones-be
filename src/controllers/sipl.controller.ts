@@ -104,8 +104,7 @@ export const createDirectSIPLController = catchAsync(async (req: AuthRequest, re
     expiryDate,
     dueDate,
     shipDate,
-    paymentTermId,
-    services
+    paymentTermId
   } = req.body;
   const { internalNote, printableNote } = req.body; // Extract notes separately
 
@@ -183,7 +182,6 @@ export const createDirectSIPLController = catchAsync(async (req: AuthRequest, re
       shipmentLocationId,
       dueDate,
       shipDate,
-      services,
       paymentTermId
     };
 

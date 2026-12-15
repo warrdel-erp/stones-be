@@ -22,7 +22,7 @@ const TradeService = sequelize.define(
             primaryKey: true,
         },
         quantity: {
-            type: DataTypes.INTEGER,
+            type: DataTypes.DECIMAL(12, 2),
         },
         price: {
             type: DataTypes.DECIMAL(10, 2),

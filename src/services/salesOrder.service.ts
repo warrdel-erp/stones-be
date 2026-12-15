@@ -25,9 +25,16 @@ import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
 import * as opportunityRepository from "../repositories/opportunity.repository";
 import { withAuditEvent } from "./audit.service";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { assertNotPastDate } from "../utils/date.util";
 
 export const createSalesOrder = async (data: any, externalTransaction?: any) => {
+  assertNotPastDate(data.expDeliveryDate, "Expected Delivery Date");
+
   const executeCreate = async (transaction: Transaction) => {
+    if (data.paymentTermId === undefined && data.paymentTerms !== undefined) {
+      data.paymentTermId = data.paymentTerms ? Number(data.paymentTerms) : null;
+    }
+
     // Fetch customer to get taxId and paymentTermId
     if (data.customerId) {
       const customer = await customerRepository.getCustomerByIdSimple(data.customerId, transaction);
@@ -102,10 +109,11 @@ export const createSalesOrder = async (data: any, externalTransaction?: any) => 
 
     // Create internal note (if provided)
     let internalNote: any = null;
-    if (data?.internalNote) {
+    const internalNoteText = data?.internalNote || data?.internalNotes;
+    if (internalNoteText) {
       internalNote = await notesRepository.createNote(
         {
-          description: data?.internalNote,
+          description: internalNoteText,
           type: "internal",
           referenceType: "sales_order",
           referenceId: salesOrder?.id,
@@ -774,7 +782,10 @@ export const updateSalesOrder = async (
     if (data.shippingAddressId !== undefined) updateFields.shippingAddressId = data.shippingAddressId;
     if (data.customerPo !== undefined) updateFields.customerPo = data.customerPo;
     if (data.customerPoDate !== undefined) updateFields.customerPoDate = data.customerPoDate;
-    if (data.expDeliveryDate !== undefined) updateFields.expDeliveryDate = data.expDeliveryDate;
+    if (data.expDeliveryDate !== undefined) {
+      assertNotPastDate(data.expDeliveryDate, "Expected Delivery Date");
+      updateFields.expDeliveryDate = data.expDeliveryDate;
+    }
     if (data.paymentTermId !== undefined) updateFields.paymentTermId = data.paymentTermId;
     if (data.deliveryNotes !== undefined) updateFields.deliveryNotes = data.deliveryNotes;
 

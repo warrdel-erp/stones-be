@@ -206,6 +206,8 @@ export const AUDIT_EVENTS = {
   // Payment & Bill
   PAYMENT_CREATE: "PAYMENT_CREATE",
   BILL_CREATE: "BILL_CREATE",
+  BILL_UPDATE: "BILL_UPDATE",
+  BILL_DELETE: "BILL_DELETE",
 
   // Returns & Credit/Debit Notes
   RETURN_CREATE: "RETURN_CREATE",

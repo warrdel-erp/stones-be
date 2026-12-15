@@ -3,7 +3,7 @@ import { AppError } from "../helper/appError";
 import * as notesRepository from "../repositories/notes.repository";
 
 import _ from "lodash";
-import { Transaction, WhereOptions } from "sequelize";
+import { Op, Transaction, WhereOptions } from "sequelize";
 import { sequelize } from "../config/database";
 import * as models from "../models";
 
@@ -25,6 +25,7 @@ import * as salesOrderProductService from "../services/salesOrderProduct.service
 import * as tradeServiceRepository from "../repositories/tradeService.repository";
 import * as tradeServiceService from '../services/tradeService.service';
 import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { calculateVariableServiceQuantity, getServiceRateUnit } from "../utils/tradeService.util";
 
 import Decimal from "decimal.js";
 import { DEFAULT_LEDGER_ACCOUNT_KEYS } from "../constants/coa";
@@ -51,9 +52,12 @@ import * as activityService from "../services/activity.service";
 import { scoped } from "../utils/scoped";
 import { createJournalEntriesForTradeServicesOfPackagingList } from "./journalEntry.service";
 import * as ledgerAccountService from "./ledgerAccount.service";
+import { assertNotPastDate } from "../utils/date.util";
 
 // Create new LO
 export const createPackagingList = async (data: any) => {
+  assertNotPastDate(data.expDeliveryDate, "Exp. Delivery Date");
+
   return await withAuditEvent(AUDIT_EVENTS.PACKAGING_LIST_CREATE, async ({ transaction }) => {
     const { salesOrderId } = await salesOrderProductService.validateSalesOrderProducts(data.soProducts);
 
@@ -71,21 +75,24 @@ export const createPackagingList = async (data: any) => {
 
     // Create trade services for packaging list if it exists
     // -------------------- 
-    if (Array.isArray(data.services) && data.services.length) {
-      await tradeServiceService.createMultipleTradeServices(
-        data.services,
-        TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
-        packagingList.id,
-        data.clientId,
-        "sale",
-        transaction
-      );
+    if (Array.isArray(data.services)) {
+      if (data.services.length > 0) {
+        await tradeServiceService.createMultipleTradeServices(
+          data.services,
+          TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
+          packagingList.id,
+          data.clientId,
+          "sale",
+          transaction
+        );
+      }
     } else {
       const soServices: any[] = await scoped(models.TradeService).findAll({
         where: {
           referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER,
           referenceId: salesOrderId,
         },
+        include: [{ association: "service" }],
         transaction,
       });
 
@@ -93,8 +100,40 @@ export const createPackagingList = async (data: any) => {
         (s: any) => !s.appliedTo || s.appliedTo === 'packagingList' || s.appliedTo === 'all'
       );
 
-      for (const soService of applicableSoServices) {
-        const quantity = soService.chargeType === 'variable' ? (data.soProducts?.length || 1) : 1;
+      let mergedSoProducts: any[] = [];
+      if (applicableSoServices.length > 0 && Array.isArray(data.soProducts) && data.soProducts.length > 0) {
+        const sopIds = data.soProducts.map((p: any) => Number(p.id));
+        const dbProducts: any[] = await scoped(models.SalesOrderProduct).findAll({
+          where: { id: { [Op.in]: sopIds } },
+          include: [
+            {
+              association: "inventoryProduct",
+              include: [{ association: "slab" }, { association: "product" }],
+            },
+          ],
+          transaction,
+        });
+        const inputMap = new Map<number, any>(data.soProducts.map((p: any) => [Number(p.id), p]));
+        mergedSoProducts = dbProducts.map((prodInstance: any) => {
+          const prod = prodInstance.get ? prodInstance.get({ plain: true }) : prodInstance;
+          const input = inputMap.get(Number(prod.id));
+          return {
+            ...prod,
+            plRemeasureLength: input?.plRemeasureLength ?? prod.plRemeasureLength,
+            plRemeasureWidth: input?.plRemeasureWidth ?? prod.plRemeasureWidth,
+          };
+        });
+      }
+
+      for (const soServiceInstance of applicableSoServices) {
+        const soService = soServiceInstance.get ? soServiceInstance.get({ plain: true }) : soServiceInstance;
+        const isVariable = soService.chargeType !== 'fixed';
+        const quantity = isVariable
+          ? calculateVariableServiceQuantity(soService, mergedSoProducts, 'pl')
+          : 1;
+        if (isVariable && quantity <= 0) {
+          continue;
+        }
         await tradeServiceRepository.createTradeService(
           {
             referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
@@ -103,7 +142,7 @@ export const createPackagingList = async (data: any) => {
             chargeType: soService.chargeType,
             price: soService.price,
             quantity,
-            rateUnit: soService.rateUnit,
+            rateUnit: getServiceRateUnit(soService),
             taxPercentage: salesOrder.taxId ? (SALES_TAX.find((e) => e.id == salesOrder.taxId)?.value || 0) : 0,
             clientId: data.clientId || salesOrder.clientId,
           },
@@ -617,6 +656,9 @@ export const getPackagingListsBySalesOrderId = async (salesOrderId: number) => {
 
 // Update Packaging List
 export const updatePackagingList = async (id: number, data: any) => {
+  if (data?.expDeliveryDate !== undefined) {
+    assertNotPastDate(data.expDeliveryDate, "Exp. Delivery Date");
+  }
   return await withAuditEvent(AUDIT_EVENTS.PACKAGING_LIST_UPDATE, async ({ transaction }) => {
     return await packagingListRepository.updatePackagingList(id, data, transaction);
   });

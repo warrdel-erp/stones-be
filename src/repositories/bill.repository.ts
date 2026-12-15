@@ -1,6 +1,6 @@
 import { col, fn, Op, Transaction, where, WhereOptions } from "sequelize";
 import * as models from "../models";
-import { BILL_REFERENCE_TYPES } from "../constants/tableTypes";
+import { BILL_REFERENCE_TYPES, PAYMENT_BILL_REFERENCE_TYPES } from "../constants/tableTypes";
 import { scoped } from "../utils/scoped";
 import { getPreviewSequenceNumber } from "../services/sequence.service";
 import { SEQUENCE_MODEL } from "../constants/sequenceTypes";
@@ -127,4 +127,47 @@ export const getLastBillAsPerSIPL = async (siplId: number) => {
     },
     order: [["siplBillNumber", "DESC"]],
   });
-}
+};
+
+export const findBillByIdScoped = async (id: number, transaction?: Transaction) => {
+  return await scoped(models.Bill).findOne({
+    where: { id },
+    include: [
+      {
+        model: models.BillItem,
+        as: "billItems",
+      },
+    ],
+    transaction,
+  });
+};
+
+export const updateBill = async (id: number, data: Record<string, any>, transaction?: Transaction) => {
+  await scoped(models.Bill).update(data, {
+    where: { id },
+    transaction,
+    individualHooks: true,
+  });
+
+  return await findBillByIdScoped(id, transaction);
+};
+
+export const deleteBill = async (id: number, transaction?: Transaction) => {
+  return await scoped(models.Bill).destroy({
+    where: { id },
+    transaction,
+    individualHooks: true,
+  });
+};
+
+export const hasBillPayments = async (billId: number, transaction?: Transaction): Promise<boolean> => {
+  const count = await scoped(models.PaymentBill).count({
+    where: {
+      referenceType: PAYMENT_BILL_REFERENCE_TYPES.BILL,
+      referenceId: billId,
+    },
+    transaction,
+  });
+
+  return count > 0;
+};

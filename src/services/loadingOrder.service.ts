@@ -29,6 +29,7 @@ import * as packagingListService from "../services/packagingList.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import { scoped } from '../utils/scoped';
 import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { calculateVariableServiceQuantity, getServiceRateUnit } from "../utils/tradeService.util";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
 
@@ -87,22 +88,25 @@ export const createLoadingOrder = async (data: any) => {
     );
     loadingOrder = loadingOrder.get({ plain: true });
 
-    // Create trade services for loading order (passed directly or copied from SO default services)
-    if (Array.isArray(data.services) && data.services.length) {
-      await tradeServiceService.createMultipleTradeServices(
-        data.services,
-        TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER,
-        loadingOrder.id,
-        data.clientId || salesOrder.clientId,
-        "sale",
-        transaction
-      );
+    // Create trade services for loading order (use explicitly passed array when provided, otherwise copy SO default services)
+    if (Array.isArray(data.services)) {
+      if (data.services.length > 0) {
+        await tradeServiceService.createMultipleTradeServices(
+          data.services,
+          TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER,
+          loadingOrder.id,
+          data.clientId || salesOrder.clientId,
+          "sale",
+          transaction
+        );
+      }
     } else {
       const soServices: any[] = await scoped(models.TradeService).findAll({
         where: {
           referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER,
           referenceId: data.salesOrderId,
         },
+        include: [{ association: "service" }],
         transaction,
       });
 
@@ -110,8 +114,39 @@ export const createLoadingOrder = async (data: any) => {
         (s: any) => !s.appliedTo || s.appliedTo === 'loadingOrder' || s.appliedTo === 'all'
       );
 
-      for (const soService of applicableSoServices) {
-        const quantity = soService.chargeType === 'variable' ? (data.soProducts?.length || 1) : 1;
+      let mergedSoProducts: any[] = [];
+      if (applicableSoServices.length > 0 && sopIds.length > 0) {
+        const dbProducts: any[] = await scoped(models.SalesOrderProduct).findAll({
+          where: { id: { [Op.in]: sopIds } },
+          include: [
+            {
+              association: "inventoryProduct",
+              include: [{ association: "slab" }, { association: "product" }],
+            },
+          ],
+          transaction,
+        });
+        const inputMap = new Map<number, any>(data.soProducts.map((p: any) => [Number(p.id), p]));
+        mergedSoProducts = dbProducts.map((prodInstance: any) => {
+          const prod = prodInstance.get ? prodInstance.get({ plain: true }) : prodInstance;
+          const input = inputMap.get(Number(prod.id));
+          return {
+            ...prod,
+            loRemeasureLength: input?.loRemeasureLength ?? prod.loRemeasureLength,
+            loRemeasureWidth: input?.loRemeasureWidth ?? prod.loRemeasureWidth,
+          };
+        });
+      }
+
+      for (const soServiceInstance of applicableSoServices) {
+        const soService = soServiceInstance.get ? soServiceInstance.get({ plain: true }) : soServiceInstance;
+        const isVariable = soService.chargeType !== 'fixed';
+        const quantity = isVariable
+          ? calculateVariableServiceQuantity(soService, mergedSoProducts, 'lo')
+          : 1;
+        if (isVariable && quantity <= 0) {
+          continue;
+        }
         await tradeServiceRepository.createTradeService(
           {
             referenceType: TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER,
@@ -120,7 +155,7 @@ export const createLoadingOrder = async (data: any) => {
             chargeType: soService.chargeType,
             price: soService.price,
             quantity,
-            rateUnit: soService.rateUnit,
+            rateUnit: getServiceRateUnit(soService),
             taxPercentage: salesOrder.taxId ? (SALES_TAX.find((e) => e.id == salesOrder.taxId)?.value || 0) : 0,
             clientId: data.clientId || salesOrder.clientId,
           },
@@ -195,8 +230,8 @@ export const getAllLoadingOrders = async (page: number = 1, limit: number = 20, 
     const invoice = lo.salesOrderInvoice || lo.packagingList?.salesOrderInvoice || null;
     const isInvoiced = Boolean(
       invoice ||
-        lo.packagingList?.stage === PACKAGING_LIST_STAGES.INVOICED ||
-        (totalItems > 0 && products.every((p: any) => p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED))
+      lo.packagingList?.stage === PACKAGING_LIST_STAGES.INVOICED ||
+      (totalItems > 0 && products.every((p: any) => p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED))
     );
 
     lo.amounts = calcs.loadingOrder.total > 0 ? calcs.loadingOrder : calcs.final;
@@ -252,9 +287,9 @@ export const getLoadingOrderSummary = async (clientId?: number) => {
     const products = lo.salesOrderProducts || [];
     const isInvoiced = Boolean(
       lo.salesOrderInvoice ||
-        lo.packagingList?.salesOrderInvoice ||
-        lo.packagingList?.stage === PACKAGING_LIST_STAGES.INVOICED ||
-        (products.length > 0 && products.every((p: any) => p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED))
+      lo.packagingList?.salesOrderInvoice ||
+      lo.packagingList?.stage === PACKAGING_LIST_STAGES.INVOICED ||
+      (products.length > 0 && products.every((p: any) => p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED))
     );
 
     if (isInvoiced) {
@@ -313,23 +348,42 @@ export const getLoadingOrderById = async (id: number) => {
 
   loadingOrder.products = packagingListService.getNestedSalesOrderProductAccordingToIdAndUnitPrice(loadingOrder.salesOrderProducts, loadingOrder.salesOrder?.discountPercentage);
 
+  // Resolve tax percentage from snapshotted product tax, SO tax, or customer salesTax
+  const resolvedTaxPercentage =
+    Number(
+      loadingOrder.salesOrderProducts?.[0]?.taxPercentage ??
+      loadingOrder.salesOrder?.tax?.value ??
+      loadingOrder.packagingList?.salesOrder?.tax?.value ??
+      loadingOrder.salesOrder?.customer?.salesTax?.value ??
+      loadingOrder.packagingList?.salesOrder?.customer?.salesTax?.value ??
+      0
+    ) || 0;
+
+  loadingOrder.taxPercentage = resolvedTaxPercentage;
+
   // Calculations for loading order.
-  loadingOrder.calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(loadingOrder.salesOrderProducts, loadingOrder.salesOrder?.discountPercentage, loadingOrder.salesOrderProducts[0]?.salesOrder?.tax?.value || loadingOrder.salesOrderProducts[0]?.taxPercentage || 0);
+  loadingOrder.calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(
+    loadingOrder.salesOrderProducts,
+    loadingOrder.salesOrder?.discountPercentage,
+    resolvedTaxPercentage
+  );
 
   // get payment terms constant data.
   if (loadingOrder.packagingList) {
     loadingOrder.packagingList.paymentTerms = PAYMENT_TERMS.find((e) => e.id == loadingOrder.packagingList.paymentTerms);
     if (loadingOrder.packagingList.salesOrder?.customer) {
-      loadingOrder.packagingList.salesOrder.customer.salesTax = SALES_TAX.find(
-        (e) => e.id == loadingOrder.packagingList.salesOrder.customer.salesTax
-      );
+      const cust = loadingOrder.packagingList.salesOrder.customer;
+      if (!cust.salesTax && cust.salesTaxId) {
+        cust.salesTax = SALES_TAX.find((e) => e.id == cust.salesTaxId);
+      }
     }
   }
 
   if (loadingOrder.salesOrder?.customer) {
-    loadingOrder.salesOrder.customer.salesTax = SALES_TAX.find(
-      (e) => e.id == loadingOrder.salesOrder.customer.salesTax
-    );
+    const cust = loadingOrder.salesOrder.customer;
+    if (!cust.salesTax && cust.salesTaxId) {
+      cust.salesTax = SALES_TAX.find((e) => e.id == cust.salesTaxId);
+    }
   }
 
   delete loadingOrder.salesOrderProducts;

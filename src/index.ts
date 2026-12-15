@@ -8,6 +8,8 @@ import { limiter } from "./middleware/rateLimiter";
 import { connectDB, sequelize } from "./config/database";
 import { applyAuditHooks } from "./config/auditHooks";
 import { errorHandler } from "./middleware/errorHandler";
+import { setupLogging } from "./middleware/morganLogger";
+import httpAuditLogger from "./middleware/httpAuditLogger";
 // import { syncModels } from "./config/syncModels";
 
 // Routes
@@ -76,9 +78,12 @@ import fileUploadRoutes from "./routes/s3File.routes";
 import opportunityRoutes from "./routes/opportunity.routes";
 import salesOrderRequirementRoutes from "./routes/salesOrderRequirement.routes";
 import documentNumberingRoutes from "./routes/documentNumbering.routes";
+import logsRoutes from "./routes/logs.routes";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+setupLogging(app);
 
 app.use(cors());
 app.use(helmet());
@@ -87,6 +92,7 @@ app.use(limiter);
 
 app.use(express.json());
 app.use(urlencoded({ extended: true }));
+app.use(httpAuditLogger);
 
 // Routes
 
@@ -160,6 +166,9 @@ app.use("/api/driver/delivery", driverDeliveryRoutes);
 
 // Audit event logs
 app.use("/api/events", eventRoutes);
+
+// System HTTP request logs
+app.use("/api/logs", logsRoutes);
 
 // Global error handler - must be placed after all routes
 app.use(errorHandler);

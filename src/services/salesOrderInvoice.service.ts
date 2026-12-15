@@ -22,6 +22,7 @@ import * as decimal from "../helper/decimal";
 import * as models from "../models";
 import { scoped } from "../utils/scoped";
 import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { calculateVariableServiceQuantity, getServiceRateUnit } from "../utils/tradeService.util";
 import { getPercentageValue } from "../helper";
 import { DEFAULT_LEDGER_ACCOUNT_KEYS } from "../constants/coa";
 import { INVENTORY_ITEM_STATUS, SALES_TAX, PAYMENT_TERMS } from "../constants";
@@ -415,10 +416,11 @@ export const createSalesOrderInvoice = async (
     const affectedLoIds = new Set<number>();
     const plCodeMap = new Map<number, string>();
     const loCodeMap = new Map<number, string>();
-    const plSelectedCountMap = new Map<number, number>();
-    const loSelectedCountMap = new Map<number, number>();
+    const plSelectedProductsMap = new Map<number, any[]>();
+    const loSelectedProductsMap = new Map<number, any[]>();
 
     for (const prod of selectedProducts) {
+      const plainProd = prod.get ? prod.get({ plain: true }) : prod;
       if (prod.salesOrderInvoiceId || prod.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED) {
         throw new AppError(`Product ${prod.id} is already invoiced.`, 400);
       }
@@ -428,12 +430,16 @@ export const createSalesOrderInvoice = async (
       if (prod.packagingListId) {
         affectedPlIds.add(prod.packagingListId);
         plCodeMap.set(prod.packagingListId, prod.packagingList?.code || `PL #${prod.packagingListId}`);
-        plSelectedCountMap.set(prod.packagingListId, (plSelectedCountMap.get(prod.packagingListId) || 0) + 1);
+        const list = plSelectedProductsMap.get(prod.packagingListId) || [];
+        list.push(plainProd);
+        plSelectedProductsMap.set(prod.packagingListId, list);
       }
       if (prod.loadingOrderId) {
         affectedLoIds.add(prod.loadingOrderId);
         loCodeMap.set(prod.loadingOrderId, prod.loadingOrder?.code || `LO #${prod.loadingOrderId}`);
-        loSelectedCountMap.set(prod.loadingOrderId, (loSelectedCountMap.get(prod.loadingOrderId) || 0) + 1);
+        const list = loSelectedProductsMap.get(prod.loadingOrderId) || [];
+        list.push(plainProd);
+        loSelectedProductsMap.set(prod.loadingOrderId, list);
       }
     }
 
@@ -480,7 +486,10 @@ export const createSalesOrderInvoice = async (
       for (const s of data.services) {
         if (!s?.serviceId) continue;
         const chargeType: "fixed" | "variable" = s.chargeType === "fixed" ? "fixed" : "variable";
-        const quantity = chargeType === "fixed" ? 1 : (Number(s.quantity) || 1);
+        const quantity = chargeType === "fixed" ? 1 : Number(s.quantity || 0);
+        if (chargeType === "variable" && quantity <= 0) {
+          continue;
+        }
         const price = Number(s.price || 0);
         const itemTotal = chargeType === "fixed"
           ? decimal.decimalAdd(price, 0)
@@ -551,11 +560,14 @@ export const createSalesOrderInvoice = async (
       const [sourceServices, alreadyBilled] = await Promise.all([
         scoped(models.TradeService).findAll({
           where: { [Op.or]: orConditions },
+          include: [{ association: "service" }],
           order: [["id", "ASC"]],
           transaction,
         }),
         salesOrderInvoiceServiceRepository.getBilledSourceServicesBySalesOrderId(salesOrder.id, transaction),
       ]);
+
+      const plainSelectedProducts = selectedProducts.map((p: any) => (p.get ? p.get({ plain: true }) : p));
 
       const billedSourceIds = new Set<number>(
         (alreadyBilled as any[])
@@ -572,14 +584,20 @@ export const createSalesOrderInvoice = async (
 
         let quantity = 1;
         let sourceCode = salesOrder.code || `SO #${salesOrder.id}`;
+        let matchingProducts = plainSelectedProducts;
         if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
-          quantity = chargeType === "fixed" ? 1 : (plSelectedCountMap.get(ts.referenceId) || 1);
+          matchingProducts = plSelectedProductsMap.get(ts.referenceId) || [];
           sourceCode = plCodeMap.get(ts.referenceId) || `PL #${ts.referenceId}`;
         } else if (ts.referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
-          quantity = chargeType === "fixed" ? 1 : (loSelectedCountMap.get(ts.referenceId) || 1);
+          matchingProducts = loSelectedProductsMap.get(ts.referenceId) || [];
           sourceCode = loCodeMap.get(ts.referenceId) || `LO #${ts.referenceId}`;
-        } else {
-          quantity = chargeType === "fixed" ? 1 : (selectedProducts.length || 1);
+        }
+
+        if (chargeType === "variable") {
+          quantity = calculateVariableServiceQuantity(ts, matchingProducts, "final");
+          if (quantity <= 0) {
+            continue;
+          }
         }
 
         const price = Number(ts.price || 0);
@@ -602,7 +620,7 @@ export const createSalesOrderInvoice = async (
           price,
           chargeType,
           taxPercentage: itemTaxPercentage,
-          rateUnit: ts.rateUnit || null,
+          rateUnit: getServiceRateUnit(ts),
           applyToCustomer: Boolean(ts.applyToCustomer),
           total: itemTotal,
           taxAmount: itemTaxAmount,

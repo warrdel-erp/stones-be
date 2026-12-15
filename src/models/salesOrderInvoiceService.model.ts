@@ -65,7 +65,7 @@ const SalesOrderInvoiceService = sequelize.define(
       allowNull: true,
     },
     quantity: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.DECIMAL(12, 2),
       allowNull: false,
       defaultValue: 1,
     },
