@@ -224,7 +224,7 @@ export const getInvoicesByCustomerId = async (customerId: number) => {
 
   const finalData = await Promise.all(
     invoices.map(async (soInvoice: any) => {
-      const finalAmount = soInvoice.finalAmount;
+      const finalAmount = soInvoice.finalAmount.toFixed(2);
       soInvoice = soInvoice.get({ plain: true });
 
       const settlementBreakdown = await paymentBillRepository.getInvoiceSettlementBreakdown(
@@ -240,7 +240,7 @@ export const getInvoicesByCustomerId = async (customerId: number) => {
           .join(" | ") ||
         "";
 
-      const dueAmount = decimalSubtract(finalAmount, settlementBreakdown.totalSettled);
+      const dueAmount = decimalSubtract(finalAmount, settlementBreakdown.totalSettled).toFixed(2);
 
       return {
         id: soInvoice.id,
@@ -433,7 +433,6 @@ const prepareBulkCustomerData = (csvRows: any[], userId: number) => {
       accEmail: (data.accEmail || data.AccEmail || "").toString().trim() || null,
       type: (data.type || data.Type || "").toString().trim() || null,
       priceLevel: (data.priceLevel || data.PriceLevel || "").toString().trim() || null,
-      taxExempt: data.taxExempt === "true" || data.taxExempt === "1" || data.TaxExempt === "true" || data.TaxExempt === "1",
       salesTax: (data.salesTax || data.SalesTax || data.salesTaxId || data.SalesTaxId || "").toString().trim() || null,
       paymentTermId: data.paymentTermId ? Number(data.paymentTermId) : (data.PaymentTermId ? Number(data.PaymentTermId) : null),
       customerCode: (data.customerCode || data.CustomerCode || "").toString().trim() || null,
@@ -504,7 +503,6 @@ const ALLOWED_HEADERS = [
   "accEmail", "AccEmail",
   "type", "Type",
   "priceLevel", "PriceLevel",
-  "taxExempt", "TaxExempt",
   "salesTax", "SalesTax",
   "salesTaxId", "SalesTaxId",
   "paymentTermId", "PaymentTermId",
