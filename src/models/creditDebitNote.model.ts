@@ -124,7 +124,8 @@ CreditDebitNote.beforeCreate(async (note: any, options: any) => {
     }
 
     if (!note.code) {
-        note.code = `CN-${note.clientCreditNoteNumber || note.creditNoteNumber}`;
+        const prefix = note.type === CREDIT_DEBIT_NOTE_TYPES.DEBIT ? "DN" : "CN";
+        note.code = `${prefix}-${note.clientCreditNoteNumber || note.creditNoteNumber}`;
     }
 });
 

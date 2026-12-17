@@ -11,10 +11,11 @@ import * as s3FileService from "./s3File.service";
 import { generateSignedGetUrl } from "./s3File.service";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
 
-export const getInventoryProductsBySIPLCombinedNumber = async (req: AuthRequest, siplId: number, excludeSoldCanceled = false, productId?: number) => {
+export const getInventoryProductsBySIPLCombinedNumber = async (req: AuthRequest, siplId: number, statusFilter: InventoryStatusFilterInput = false, productId?: number) => {
     // Get inventory products by matching the middle number in combinedNumber using repository
-    const inventoryProducts = await inventoryProductRepository.getInventoryProductsBySIPL(req, siplId, excludeSoldCanceled, productId);
+    const inventoryProducts = await inventoryProductRepository.getInventoryProductsBySIPL(req, siplId, statusFilter, productId);
 
     const plainProducts = inventoryProducts.map((ip: any) => ip.get({ plain: true }));
 
@@ -43,9 +44,9 @@ export const updateInventoryProductsSellingPrice = async (ids: number[], selling
     });
 };
 
-export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldName: "lot" | "block", fieldValue: string, excludeSoldCanceled = false, productId?: number) => {
+export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldName: "lot" | "block", fieldValue: string, statusFilter: InventoryStatusFilterInput = false, productId?: number) => {
     // Get inventory products by slab field filter using repository
-    const inventoryProducts = await inventoryProductRepository.getInventoryProductsBySlabField(req, fieldName, fieldValue, excludeSoldCanceled, productId);
+    const inventoryProducts = await inventoryProductRepository.getInventoryProductsBySlabField(req, fieldName, fieldValue, statusFilter, productId);
 
     const plainProducts = inventoryProducts.map((ip: any) => ip.get({ plain: true }));
 
@@ -67,9 +68,9 @@ export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldNam
     return plainProducts;
 };
 
-export const getInventoryProductsByBinId = async (req: AuthRequest, binId: number, excludeSoldCanceled = true, productId?: number) => {
+export const getInventoryProductsByBinId = async (req: AuthRequest, binId: number, statusFilter: InventoryStatusFilterInput = true, productId?: number) => {
     // Get inventory products by binId filter using repository
-    const inventoryProducts = await inventoryProductRepository.getInventoryProductsByBinId(req, binId, excludeSoldCanceled, productId);
+    const inventoryProducts = await inventoryProductRepository.getInventoryProductsByBinId(req, binId, statusFilter, productId);
 
     const plainProducts = inventoryProducts.map((ip: any) => ip.get({ plain: true }));
 

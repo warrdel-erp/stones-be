@@ -1381,3 +1381,5 @@ question--
 7. transaction code is missing for some transaction.
 8. cancel SO.
 9. cancel LO/PL -> SO product should be remain in SO.
+10. when creating debit note in SIPL showing it as credit note.
+11. LO dimensions should be fetched from PL data.

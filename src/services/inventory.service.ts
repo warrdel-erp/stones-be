@@ -1,5 +1,6 @@
 import _ from "lodash";
 import { INVENTORY_ITEM_STATUS } from "../constants";
+import { InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
 import * as productRepository from "../repositories/product.repository";
 import * as siplRepository from "../repositories/sipl.repository";
 import * as slabRepository from "../repositories/slab.repository";
@@ -410,8 +411,8 @@ export const fetchProductsOnlyByLocation = async (page: number, limit: number, l
   return { products: finalData, total: data.total };
 };
 
-export const fetchBlocksByProductAndLocation = async (req: AuthRequest, productId: number, locationId: number, excludeSoldCanceled = false) => {
-  const blocks: any = await inventoryProductRepository.getDistinctGroupsByProduct(productId, locationId, 'block', excludeSoldCanceled, req.query);
+export const fetchBlocksByProductAndLocation = async (req: AuthRequest, productId: number, locationId: number, statusFilter: InventoryStatusFilterInput = false) => {
+  const blocks: any = await inventoryProductRepository.getDistinctGroupsByProduct(productId, locationId, 'block', statusFilter, req.query);
   return blocks.map((b: any) => ({
     ...b,
     totalArea: Number(b.totalArea) || 0,
@@ -419,8 +420,8 @@ export const fetchBlocksByProductAndLocation = async (req: AuthRequest, productI
   }));
 };
 
-export const fetchBundlesByProductAndLocation = async (req: AuthRequest, productId: number, locationId: number, excludeSoldCanceled = false) => {
-  const bundles: any = await inventoryProductRepository.getDistinctGroupsByProduct(productId, locationId, 'lot', excludeSoldCanceled, req.query);
+export const fetchBundlesByProductAndLocation = async (req: AuthRequest, productId: number, locationId: number, statusFilter: InventoryStatusFilterInput = false) => {
+  const bundles: any = await inventoryProductRepository.getDistinctGroupsByProduct(productId, locationId, 'lot', statusFilter, req.query);
   return bundles.map((b: any) => ({
     ...b,
     totalArea: Number(b.totalArea) || 0,
@@ -428,13 +429,13 @@ export const fetchBundlesByProductAndLocation = async (req: AuthRequest, product
   }));
 };
 
-export const fetchSiplsByProductAndLocation = async (req: AuthRequest, productId: number, locationId: number, excludeSoldCanceled = false) => {
-  const sipls = await siplRepository.getSIPLByProduct(req, productId, locationId, excludeSoldCanceled);
+export const fetchSiplsByProductAndLocation = async (req: AuthRequest, productId: number, locationId: number, statusFilter: InventoryStatusFilterInput = false) => {
+  const sipls = await siplRepository.getSIPLByProduct(req, productId, locationId, statusFilter);
   if (!sipls.length) return [];
 
   const result = await Promise.all(
     sipls.map(async (sipl: any) => {
-      const totalArea: any = await slabRepository.getTotalAreaBySIPL(sipl.id, excludeSoldCanceled);
+      const totalArea: any = await slabRepository.getTotalAreaBySIPL(sipl.id, statusFilter);
       const plain = sipl.get({ plain: true });
       const unitCount = plain.inventoryProducts?.length || 0;
 

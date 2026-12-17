@@ -1,5 +1,6 @@
 import Slab from "../models/slab.model";
 import { INVENTORY_ITEM_STATUS } from "../constants";
+import { getExcludedInventoryStatuses, InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
 import { col, fn, literal, Op, Transaction, WhereOptions } from "sequelize";
 import * as models from "../models";
 import { sequelize } from "../config/database";
@@ -260,19 +261,20 @@ export const getSplitSlabs = async (transaction?: Transaction, locationId?: numb
   });
 };
 
-export const getTotalAreaBySIPL = async (siplId: number, excludeSoldCanceled = false) => {
+export const getTotalAreaBySIPL = async (siplId: number, statusFilter: InventoryStatusFilterInput = false) => {
   const where: any = {
     siplId: siplId,
   };
 
   const include: any[] = [];
-  if (excludeSoldCanceled) {
+  const excludedStatuses = getExcludedInventoryStatuses(statusFilter);
+  if (excludedStatuses.length > 0) {
     include.push({
       association: 'inventoryProduct',
       required: true,
       where: {
         status: {
-          [Op.notIn]: ['SOLD', 'CANCELED']
+          [Op.notIn]: excludedStatuses
         }
       },
       attributes: []

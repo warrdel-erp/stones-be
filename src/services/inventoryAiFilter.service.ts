@@ -5,6 +5,7 @@ import * as models from "../models";
 import { AppError } from "../helper/appError";
 import { sequelize } from "../config/database";
 import { fetchProductsOnlyByLocation } from "./inventory.service";
+import { getExcludedInventoryStatuses, InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
 
 // ── Security: forbidden SQL keywords that could mutate or leak data ────────────
 const FORBIDDEN_PATTERNS = [
@@ -39,7 +40,7 @@ The query MUST:
 - SELECT ip.id AS inventoryProductId, ip.productId
 - FROM inventory_products ip
 - Always include at the end of the WHERE clause:
-  AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status NOT IN ('INITIATE', 'BROKEN')
+  AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status != 'BROKEN'
 - Use named bind parameters (:paramName) for any user-supplied values
 
 ## Available tables and key columns
@@ -93,7 +94,7 @@ The query MUST:
 
 ## Rules
 1. Always start: SELECT ip.id AS inventoryProductId, ip.productId FROM inventory_products ip
-2. Always end WHERE clause with: AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status NOT IN ('INITIATE', 'BROKEN')
+2. Always end WHERE clause with: AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status != 'BROKEN'
 3. Use LEFT JOIN when optional (checking existence), INNER JOIN when required
 4. For text matching use LIKE with % wildcards and LOWER() for case-insensitive
 5. Do NOT include LIMIT or OFFSET — pagination is handled externally
@@ -112,7 +113,7 @@ JOIN holds h ON h.id = iph.holdId
 WHERE LOWER(pbc.name) LIKE '%white%'
   AND LOWER(psc.name) LIKE '%marble%'
   AND h.stage IN ('INITIATED', 'ACTIVE')
-  AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status NOT IN ('INITIATE', 'BROKEN')
+  AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status != 'BROKEN'
 
 User: "products with open sales order"
 SQL:
@@ -121,7 +122,7 @@ FROM inventory_products ip
 JOIN sales_order_products sop ON sop.inventoryProductId = ip.id
 JOIN sales_orders so ON so.id = sop.salesOrderId
 WHERE so.status = 'OPEN'
-  AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status NOT IN ('INITIATE', 'BROKEN')
+  AND ip.clientId = :clientId AND ip.locationId = :locationId AND ip.status != 'BROKEN'
 `;
 
 function validateSql(sql: string): void {
@@ -159,7 +160,7 @@ export const getAiFilteredProductIds = async (
   userQuery: string,
   page: number,
   limit: number,
-  excludeSoldCanceled: boolean = true
+  statusFilter: InventoryStatusFilterInput = true
 ): Promise<{ products: any[]; total: number; page: number; limit: number }> => {
   if (!userQuery || userQuery.trim() === "") {
     throw new AppError("Search query is required", 400);
@@ -193,12 +194,9 @@ export const getAiFilteredProductIds = async (
   // ── 2. Validate — SELECT only, no mutations, tenant clause required ────────
   validateSql(aiSql);
 
-  // Force exclude INITIATE and BROKEN statuses.
-  // Optionally exclude SOLD and CANCELED if user hasn't toggled them on.
-  let statusExclusion = "'INITIATE', 'BROKEN'";
-  if (excludeSoldCanceled) {
-    statusExclusion += ", 'SOLD', 'CANCELED'";
-  }
+  // Always exclude BROKEN status, plus whichever of SOLD/CANCELED/INITIATE are not toggled on.
+  const excludedStatuses = Array.from(new Set(["BROKEN", ...getExcludedInventoryStatuses(statusFilter)]));
+  const statusExclusion = excludedStatuses.map((s) => `'${s}'`).join(", ");
   const enforcedSql = `${aiSql} AND ip.status NOT IN (${statusExclusion})`;
 
   // ── 3. Run the full AI query to get (inventoryProductId, productId) rows ──

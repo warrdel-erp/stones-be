@@ -2,6 +2,7 @@ import { Op, Transaction } from "sequelize";
 import * as models from "../models";
 import { AppError } from "../helper/appError";
 import { INVENTORY_ITEM_STATUS } from "../constants";
+import { getExcludedInventoryStatuses, InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
 import { scoped } from "../utils/scoped";
 import { getNextSequenceNumber, getPreviewSequenceNumber } from "../services/sequence.service";
 import { SEQUENCE_MODEL } from "../constants/sequenceTypes";
@@ -318,17 +319,18 @@ export const findSIPLBySlabId = async (slabId: number) => {
 };
 
 // Get SIPL by Product for inventory product
-export const getSIPLByProduct = async (req: AuthRequest, productId: number, locationId: number, excludeSoldCanceled = false) => {
+export const getSIPLByProduct = async (req: AuthRequest, productId: number, locationId: number, statusFilter: InventoryStatusFilterInput = false) => {
   const inventoryProductsWhere: any = {
     productId,
     status: { [Op.ne]: INVENTORY_ITEM_STATUS.BROKEN },
   };
 
-  if (excludeSoldCanceled) {
+  const excludedStatuses = getExcludedInventoryStatuses(statusFilter);
+  if (excludedStatuses.length > 0) {
     inventoryProductsWhere.status = {
       [Op.and]: [
         { [Op.ne]: INVENTORY_ITEM_STATUS.BROKEN },
-        { [Op.notIn]: ['SOLD', 'CANCELED'] }
+        { [Op.notIn]: excludedStatuses }
       ]
     };
   }

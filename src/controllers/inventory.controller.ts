@@ -5,6 +5,7 @@ import { AuthRequest } from "../middleware/authMiddleware";
 import * as inventoryRepository from "../services/inventory.service";
 import { checkUserLocationAccess } from "../services/user.service";
 import { getAiFilteredProductIds } from "../services/inventoryAiFilter.service";
+import { parseInventoryStatusVisibility } from "../utils/inventoryStatusFilter.util";
 
 export const getProductsByLocation = catchAsync(async (req: AuthRequest, res: Response) => {
   const { page = 1, limit = 10, categorization, isSlabType, search, subCategory } = req.query;
@@ -107,43 +108,40 @@ export const getProductsOnly = catchAsync(async (req: AuthRequest, res: Response
 
 export const getBlocksByProduct = catchAsync(async (req: AuthRequest, res: Response) => {
   const { productId } = req.params;
-  const { showSoldCanceled } = req.query;
-  const excludeSoldCanceled = showSoldCanceled !== "true";
+  const statusVisibility = parseInventoryStatusVisibility(req.query);
   const locationId = req.user?.defaultLocationId;
 
   if (!productId || !locationId) {
     return res.status(400).json({ error: "productId and default location are required" });
   }
 
-  const blocks = await inventoryRepository.fetchBlocksByProductAndLocation(req, Number(productId), Number(locationId), excludeSoldCanceled);
+  const blocks = await inventoryRepository.fetchBlocksByProductAndLocation(req, Number(productId), Number(locationId), statusVisibility);
   SuccessResponse(res, 200, "Blocks fetched successfully", blocks);
 });
 
 export const getBundlesByProduct = catchAsync(async (req: AuthRequest, res: Response) => {
   const { productId } = req.params;
-  const { showSoldCanceled } = req.query;
-  const excludeSoldCanceled = showSoldCanceled !== "true";
+  const statusVisibility = parseInventoryStatusVisibility(req.query);
   const locationId = req.user?.defaultLocationId;
 
   if (!productId || !locationId) {
     return res.status(400).json({ error: "productId and default location are required" });
   }
 
-  const bundles = await inventoryRepository.fetchBundlesByProductAndLocation(req, Number(productId), Number(locationId), excludeSoldCanceled);
+  const bundles = await inventoryRepository.fetchBundlesByProductAndLocation(req, Number(productId), Number(locationId), statusVisibility);
   SuccessResponse(res, 200, "Bundles fetched successfully", bundles);
 });
 
 export const getSiplsByProduct = catchAsync(async (req: AuthRequest, res: Response) => {
   const { productId } = req.params;
-  const { showSoldCanceled } = req.query;
-  const excludeSoldCanceled = showSoldCanceled !== "true";
+  const statusVisibility = parseInventoryStatusVisibility(req.query);
   const locationId = req.user?.defaultLocationId;
 
   if (!productId || !locationId) {
     return res.status(400).json({ error: "productId and default location are required" });
   }
 
-  const sipls = await inventoryRepository.fetchSiplsByProductAndLocation(req, Number(productId), Number(locationId), excludeSoldCanceled);
+  const sipls = await inventoryRepository.fetchSiplsByProductAndLocation(req, Number(productId), Number(locationId), statusVisibility);
   SuccessResponse(res, 200, "SIPLs fetched successfully", sipls);
 });
 
@@ -165,7 +163,7 @@ export const getInventoryStats = catchAsync(async (req: AuthRequest, res: Respon
  * WHERE clause is rebuilt from the same AI prompt (cheap: just JSON generation).
  */
 export const getAiInventoryFilter = catchAsync(async (req: AuthRequest, res: Response) => {
-  const { query, page = 1, limit = 20, showSoldCanceled = false } = req.body;
+  const { query, page = 1, limit = 20 } = req.body;
 
   if (!query || typeof query !== "string") {
     return res.status(400).json({ success: false, message: "query (string) is required in the request body" });
@@ -173,9 +171,9 @@ export const getAiInventoryFilter = catchAsync(async (req: AuthRequest, res: Res
 
   const pageNum = Math.max(1, Number(page));
   const limitNum = Math.min(100, Math.max(1, Number(limit)));
-  const excludeSoldCanceled = showSoldCanceled !== true && showSoldCanceled !== "true";
+  const statusVisibility = parseInventoryStatusVisibility(req.body);
 
-  const result = await getAiFilteredProductIds(query, pageNum, limitNum, excludeSoldCanceled);
+  const result = await getAiFilteredProductIds(query, pageNum, limitNum, statusVisibility);
 
   SuccessResponse(res, 200, "AI filter applied successfully", result.products, {
     total: result.total,

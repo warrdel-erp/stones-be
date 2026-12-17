@@ -4,7 +4,7 @@ import { CreateCreditDebitNoteInput, UpdateCreditDebitNoteInput } from "../valid
 import { requestContext } from "../utils/requestContext";
 import * as siplRepository from "../repositories/sipl.repository";
 import * as journalEntryService from "./journalEntry.service";
-import { CREDIT_NOTE_REFERENCE_TYPES } from "../constants/tableTypes";
+import { CREDIT_DEBIT_NOTE_TYPES, CREDIT_NOTE_REFERENCE_TYPES } from "../constants/tableTypes";
 import { sequelize } from "../config/database";
 import * as models from "../models";
 import * as siplService from "./sipl.service";
@@ -113,7 +113,12 @@ const _settleCreditDebitNoteInternal = async (
         const siplData = await siplRepository.findSIPLById(siplId, transaction);
         if (!siplData) throw new AppError("SIPL not found", 404);
 
-        const { cogsAmount, finishedGoodsAmount } = await handleCostRevaluationSettlement(siplId, amount, transaction);
+        const { cogsAmount, finishedGoodsAmount } = await handleCostRevaluationSettlement(
+            siplId,
+            amount,
+            creditDebitNote.type,
+            transaction
+        );
 
         await journalEntryService.createJournalEntriesForSiplCreditNote(creditDebitNote, siplData, cogsAmount, finishedGoodsAmount, clientId, transaction);
     }
@@ -130,22 +135,30 @@ const handleQuantityReductionSettlement = (creditDebitNote: any, amount: number,
     return { cogsAmount, finishedGoodsAmount };
 };
 
-const handleCostRevaluationSettlement = async (siplId: number, amount: number, transaction: any) => {
+const handleCostRevaluationSettlement = async (
+    siplId: number,
+    amount: number,
+    noteType: string,
+    transaction: any
+) => {
     let cogsAmount = 0;
     let finishedGoodsAmount = 0;
+    const isDebitNote = noteType === CREDIT_DEBIT_NOTE_TYPES.DEBIT;
 
     const siplCalc = await siplService.getSiplCalculations(siplId, transaction);
     const totalSiplAmount = Number(siplCalc.totalAmount || 0);
 
-    const existingSIPLNotes: any[] = await creditDebitNoteRepository.getSettlementsByReference(siplId, CREDIT_NOTE_REFERENCE_TYPES.SIPL, transaction);
-    const existingSIPLSettledAmount = decimal.decimalSubtract(decimal.decimalSum(existingSIPLNotes.map((s: any) => parseFloat(s.amount) || 0)), amount);
+    if (!isDebitNote) {
+        const existingSIPLNotes: any[] = await creditDebitNoteRepository.getSettlementsByReference(siplId, CREDIT_NOTE_REFERENCE_TYPES.SIPL, transaction);
+        const existingSIPLSettledAmount = decimal.decimalSubtract(decimal.decimalSum(existingSIPLNotes.map((s: any) => parseFloat(s.amount) || 0)), amount);
 
-    if (decimal.decimalGreaterThan(amount, decimal.decimalSubtract(totalSiplAmount, existingSIPLSettledAmount))) {
-        throw new AppError(`Settlement amount cannot exceed remaining SIPL balance of ${decimal.decimalSubtract(totalSiplAmount, existingSIPLSettledAmount).toFixed(2)}`, 400);
+        if (decimal.decimalGreaterThan(amount, decimal.decimalSubtract(totalSiplAmount, existingSIPLSettledAmount))) {
+            throw new AppError(`Settlement amount cannot exceed remaining SIPL balance of ${decimal.decimalSubtract(totalSiplAmount, existingSIPLSettledAmount).toFixed(2)}`, 400);
+        }
     }
 
     const totalQuantity = siplCalc.totalQuantity;
-    const unitCreditAmount = totalQuantity > 0 ? decimal.decimalDivide(amount, totalQuantity) : 0;
+    const unitAdjustmentAmount = totalQuantity > 0 ? decimal.decimalDivide(amount, totalQuantity) : 0;
 
     const inventoryProducts = await models.InventoryProduct.findAll({
         where: { siplId },
@@ -164,15 +177,17 @@ const handleCostRevaluationSettlement = async (siplId: number, amount: number, t
             ipQuantity = 1;
         }
 
-        const ipCreditAmount = Number(decimal.decimalMultiply(unitCreditAmount, ipQuantity));
+        const ipAdjustmentAmount = Number(decimal.decimalMultiply(unitAdjustmentAmount, ipQuantity));
 
         if ((ip as any).status === INVENTORY_ITEM_STATUS.SOLD || (ip as any).status === INVENTORY_ITEM_STATUS.CANCELED) {
-            cogsAmount = Number(decimal.decimalAdd(cogsAmount, ipCreditAmount));
+            cogsAmount = Number(decimal.decimalAdd(cogsAmount, ipAdjustmentAmount));
         } else {
-            finishedGoodsAmount = Number(decimal.decimalAdd(finishedGoodsAmount, ipCreditAmount));
+            finishedGoodsAmount = Number(decimal.decimalAdd(finishedGoodsAmount, ipAdjustmentAmount));
 
             const currentLandedUnitCost = Number((ip as any).landedUnitCost) || 0;
-            const newLandedUnitCost = Number(decimal.decimalSubtract(currentLandedUnitCost, unitCreditAmount));
+            const newLandedUnitCost = isDebitNote
+                ? Number(decimal.decimalAdd(currentLandedUnitCost, unitAdjustmentAmount))
+                : Number(decimal.decimalSubtract(currentLandedUnitCost, unitAdjustmentAmount));
             const newAssetValue = Number(decimal.decimalMultiply(newLandedUnitCost, ipQuantity));
 
             await ip.update({

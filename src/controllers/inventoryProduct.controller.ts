@@ -5,10 +5,11 @@ import { SuccessResponse } from "../helper/response";
 import { AuthRequest } from "../middleware/authMiddleware";
 import * as inventoryProductService from "../services/inventoryProduct.service";
 import { bulkUploadInventoryProducts as bulkUploadInventoryProductsService } from "../services/inventoryProductBulkUpload.service";
+import { parseInventoryStatusVisibility } from "../utils/inventoryStatusFilter.util";
 
 export const getInventoryProductsBySIPLCombinedNumber = catchAsync(async (req: AuthRequest, res: Response) => {
-    const { siplId, bundle, block, showSoldCanceled, productId, binId } = req.query;
-    const excludeSoldCanceled = showSoldCanceled !== "true";
+    const { siplId, bundle, block, productId, binId } = req.query;
+    const statusVisibility = parseInventoryStatusVisibility(req.query);
     const prodId = productId && !isNaN(Number(productId)) ? Number(productId) : undefined;
 
     // Count how many filters are provided
@@ -28,16 +29,16 @@ export const getInventoryProductsBySIPLCombinedNumber = catchAsync(async (req: A
 
     if (bundle) {
         // Get inventory products by lot filter only
-        data = await inventoryProductService.getInventoryProductsBySlabField(req, "lot", bundle as string, excludeSoldCanceled, prodId);
+        data = await inventoryProductService.getInventoryProductsBySlabField(req, "lot", bundle as string, statusVisibility, prodId);
     } else if (block) {
         // Get inventory products by block filter only
-        data = await inventoryProductService.getInventoryProductsBySlabField(req, "block", block as string, excludeSoldCanceled, prodId);
+        data = await inventoryProductService.getInventoryProductsBySlabField(req, "block", block as string, statusVisibility, prodId);
     } else if (binId) {
         // Get inventory products by binId filter only
-        data = await inventoryProductService.getInventoryProductsByBinId(req, Number(binId), excludeSoldCanceled, prodId);
+        data = await inventoryProductService.getInventoryProductsByBinId(req, Number(binId), statusVisibility, prodId);
     } else {
         // Get inventory products by SIPL combined number only
-        data = await inventoryProductService.getInventoryProductsBySIPLCombinedNumber(req, Number(siplId), excludeSoldCanceled, prodId);
+        data = await inventoryProductService.getInventoryProductsBySIPLCombinedNumber(req, Number(siplId), statusVisibility, prodId);
     }
 
     if (!data.length) {

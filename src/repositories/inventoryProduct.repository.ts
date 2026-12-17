@@ -3,6 +3,7 @@ import { sequelize } from "../config/database";
 import * as models from "../models";
 import { Op } from "sequelize";
 import { INVENTORY_ITEM_STATUS } from "../constants";
+import { getExcludedInventoryStatuses, InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
 import { SALE_ORDER_PRODUCT_STAGES, SALES_ORDER_STATUS } from "../constants/tableTypes";
 import { scoped } from "../utils/scoped";
 import { AuthRequest } from "../middleware/authMiddleware";
@@ -103,12 +104,13 @@ export const getNewCombinedNumber = async (siplId: number, transaction?: Transac
   return newCombinedNumber;
 };
 
-export const getInventoryProductsBySIPL = async (req: AuthRequest, siplId: number, excludeSoldCanceled = false, productId?: number) => {
+export const getInventoryProductsBySIPL = async (req: AuthRequest, siplId: number, statusFilter: InventoryStatusFilterInput = false, productId?: number) => {
   // Find all inventory products where the middle number in combinedNumber matches the SIPL ID
   const where: any = { siplId };
   const statusConditions: any[] = [];
-  if (excludeSoldCanceled) {
-    statusConditions.push({ [Op.notIn]: ['SOLD', 'CANCELED'] });
+  const excludedStatuses = getExcludedInventoryStatuses(statusFilter);
+  if (excludedStatuses.length > 0) {
+    statusConditions.push({ [Op.notIn]: excludedStatuses });
   }
 
   if (req.query.excludeAllocated === 'true') {
@@ -203,15 +205,16 @@ export const getInventoryProductsBySIPL = async (req: AuthRequest, siplId: numbe
   return inventoryProducts;
 };
 
-export const getDistinctGroupsByProduct = async (productId: number, locationId: number, groupBy: 'block' | 'lot', excludeSoldCanceled = false, filter?: any) => {
+export const getDistinctGroupsByProduct = async (productId: number, locationId: number, groupBy: 'block' | 'lot', statusFilter: InventoryStatusFilterInput = false, filter?: any) => {
   const where: any = {
     productId,
     locationId,
   };
 
-  if (excludeSoldCanceled) {
+  const excludedStatuses = getExcludedInventoryStatuses(statusFilter);
+  if (excludedStatuses.length > 0) {
     where.status = {
-      [Op.notIn]: ['SOLD', 'CANCELED']
+      [Op.notIn]: excludedStatuses
     };
   }
 
@@ -388,12 +391,13 @@ export const setInventoryProductLandedUnitCostAndFOBcost = async (
   return updatedCount;
 };
 
-export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldName: "lot" | "block", fieldValue: string, excludeSoldCanceled = false, productId?: number) => {
+export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldName: "lot" | "block", fieldValue: string, statusFilter: InventoryStatusFilterInput = false, productId?: number) => {
   // Find all inventory products where the specified slab field matches
   const where: any = {};
   const statusConditions: any[] = [];
-  if (excludeSoldCanceled) {
-    statusConditions.push({ [Op.notIn]: ['SOLD', 'CANCELED'] });
+  const excludedStatuses = getExcludedInventoryStatuses(statusFilter);
+  if (excludedStatuses.length > 0) {
+    statusConditions.push({ [Op.notIn]: excludedStatuses });
   }
 
   if (req.query.excludeAllocated === 'true') {
@@ -486,7 +490,7 @@ export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldNam
   return inventoryProducts;
 };
 
-export const getInventoryProductsByBinId = async (req: AuthRequest, binId: number, excludeSoldCanceled = false, productId?: number) => {
+export const getInventoryProductsByBinId = async (req: AuthRequest, binId: number, statusFilter: InventoryStatusFilterInput = false, productId?: number) => {
   const where: any = { binId };
   const validStatuses = Object.values(INVENTORY_ITEM_STATUS) as string[];
   const requestedStatus = typeof req.query.status === "string" ? req.query.status : undefined;
@@ -495,8 +499,9 @@ export const getInventoryProductsByBinId = async (req: AuthRequest, binId: numbe
     where.status = requestedStatus;
   } else {
     const statusConditions: any[] = [];
-    if (excludeSoldCanceled) {
-      statusConditions.push({ [Op.notIn]: ['SOLD', 'CANCELED'] });
+    const excludedStatuses = getExcludedInventoryStatuses(statusFilter);
+    if (excludedStatuses.length > 0) {
+      statusConditions.push({ [Op.notIn]: excludedStatuses });
     }
 
     if (req.query.excludeAllocated === 'true') {
