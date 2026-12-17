@@ -80,8 +80,10 @@ export const registerClientSchema = z.object({
     zipCode: z.string({
       required_error: "Zip code is required",
       invalid_type_error: "Zip code must be a string",
-    }).min(1, "Zip code is required")
-      .regex(/^\d+$/, "Zip code must contain only numbers"),
+    }).trim()
+      .min(1, "Zip code is required")
+      .max(20, "Zip code cannot exceed 20 characters")
+      .regex(/^[a-zA-Z0-9\s-]+$/, "Zip code can only contain letters, numbers, spaces, and hyphens"),
     state: z.string({
       required_error: "State is required",
       invalid_type_error: "State must be a string",

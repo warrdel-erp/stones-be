@@ -48,4 +48,7 @@ router.put("/changePassword", authenticateUser, validateRequest(changePasswordSc
 // Check if email exists in any account
 router.get("/checkEmailExists", accountController.checkEmailExists);
 
+// Check if phone exists in any account
+router.get("/checkPhoneExists", accountController.checkPhoneExists);
+
 export default router;

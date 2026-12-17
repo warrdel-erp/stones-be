@@ -1,4 +1,4 @@
-import { sequelize } from "../config/database";
+import { Transaction } from "sequelize";
 import { AppError } from "../helper/appError";
 import * as roleRepository from "../repositories/role.repository";
 import { withAuditEvent } from "./audit.service";
@@ -19,8 +19,8 @@ export const listRoles = async (clientId?: number) => {
   }));
 };
 
-export const getRole = async (id: number) => {
-  const role: any = await roleRepository.getRoleById(id);
+export const getRole = async (id: number, transaction?: Transaction) => {
+  const role: any = await roleRepository.getRoleById(id, transaction);
   if (!role) {
     throw new AppError("Role not found", 404);
   }
@@ -69,7 +69,7 @@ export const createRole = async (
       );
     }
 
-    return await getRole(role.id);
+    return await getRole(role.id, transaction);
   });
 };
 
@@ -108,7 +108,7 @@ export const updateRole = async (
       );
     }
 
-    return await getRole(id);
+    return await getRole(id, transaction);
   });
 };
 

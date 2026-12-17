@@ -25,6 +25,29 @@ export const getAccountByEmail = async (email: string) => {
     });
 };
 
+// Check if phone exists in any client or user account
+export const findByPhone = async (phone: string) => {
+    const client = await scoped(Client).findOne({
+        where: { phone },
+        attributes: ['id'],
+    });
+    if (client) return client;
+
+    const userAccount = await scoped(Account).findOne({
+        attributes: ['id'],
+        include: [
+            {
+                model: User,
+                as: 'user',
+                where: { phone },
+                attributes: ['id'],
+                required: true,
+            },
+        ],
+    });
+    return userAccount;
+};
+
 // Get account by ID
 export const getAccountById = async (id: number) => {
     return await Account.findByPk(id, {

@@ -24,7 +24,7 @@ export const getAllRoles = async (clientId?: number) => {
   });
 };
 
-export const getRoleById = async (id: number) => {
+export const getRoleById = async (id: number, transaction?: Transaction) => {
   return await models.Role.findByPk(id, {
     include: [
       {
@@ -33,6 +33,7 @@ export const getRoleById = async (id: number) => {
         attributes: ["permission"],
       },
     ],
+    transaction,
   });
 };
 
@@ -67,7 +68,7 @@ export const updateRole = async (
     transaction,
     individualHooks: true,
   });
-  return await getRoleById(id);
+  return await getRoleById(id, transaction);
 };
 
 export const deleteRole = async (id: number, transaction?: Transaction) => {

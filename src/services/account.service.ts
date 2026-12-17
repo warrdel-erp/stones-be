@@ -95,6 +95,12 @@ export const checkEmailAvailability = async (email: string) => {
     return !!account;
 };
 
+// Check if phone exists in clients or users
+export const checkPhoneAvailability = async (phone: string) => {
+    const existing = await accountRepository.findByPhone(phone);
+    return !!existing;
+};
+
 // Get account by ID
 export const getAccountById = async (id: number) => {
     const account = await accountRepository.getAccountById(id);

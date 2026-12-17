@@ -39,6 +39,19 @@ export const checkEmailExists = catchAsync(async (req: AuthRequest, res: Respons
     return SuccessResponse(res, 200, "Email check completed", { exists });
 });
 
+// Check if phone exists in accounts (clients/users)
+export const checkPhoneExists = catchAsync(async (req: AuthRequest, res: Response) => {
+    const { phone } = req.query;
+
+    if (!phone || typeof phone !== 'string' || !phone.trim()) {
+        throw new AppError("Phone number is required", 400);
+    }
+
+    const exists = await accountService.checkPhoneAvailability(phone.trim());
+
+    return SuccessResponse(res, 200, "Phone check completed", { exists });
+});
+
 // Get account by ID
 export const getAccountById = catchAsync(async (req: AuthRequest, res: Response) => {
     const { id } = req.params;

@@ -1383,3 +1383,8 @@ question--
 9. cancel LO/PL -> SO product should be remain in SO.
 10. when creating debit note in SIPL showing it as credit note.
 11. LO dimensions should be fetched from PL data.
+12. Phone number live validation in registration.
+13. Separate checkboxes for extra inventory products in inventory
+14. ZIP code as alphanumeric
+15. live validation for create user form
+16. error in role creation
