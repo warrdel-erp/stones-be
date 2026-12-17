@@ -794,3 +794,55 @@ export const getAdvancedDepositSettlementsSumForInvoices = async (invoiceIds: nu
 export const getSimpleSalesOrder = (id: number, transaction?: Transaction) => {
   return models.SalesOrder.findByPk(id, { transaction })
 }
+
+export const findSalesOrderByIdAndClientId = async (
+  id: number,
+  clientId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.SalesOrder).findOne({
+    where: { id, clientId },
+    transaction,
+  });
+};
+
+export const countInvoicesForSalesOrder = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.SalesOrderInvoice).count({
+    where: { salesOrderId },
+    transaction,
+  });
+};
+
+export const getAdvancedDepositsWithSettlementsForSO = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.AdvancedDeposit).findAll({
+    where: { salesOrderId },
+    include: [
+      {
+        association: "settlements",
+        attributes: ["id", "amount"],
+      },
+    ],
+    transaction,
+  });
+};
+
+export const updateSalesOrderStatus = async (
+  id: number,
+  status: string,
+  transaction?: Transaction
+) => {
+  return await scoped(models.SalesOrder).update(
+    { status },
+    {
+      where: { id },
+      transaction,
+      individualHooks: true,
+    }
+  );
+};

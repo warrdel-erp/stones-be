@@ -1369,4 +1369,15 @@ question
 question--
 
 1. how to select slabs by area (like smallest first or largest first or date wise or nearest largest between all possible combinations) (write now it is selecting by sorting of bundles)
-2.
+
+---
+
+1. forgot password.
+2. PO number reset after bulk upload of inventory.
+3. slab adjustment -> bin change.
+4. redirect link in SO process for approx all entities.
+5. image upload of product from it's own detail page.
+6. redesign image upload popup.
+7. transaction code is missing for some transaction.
+8. cancel SO.
+9. cancel LO/PL -> SO product should be remain in SO.

@@ -886,3 +886,10 @@ Email notification.
 6.  on http://localhost:3000/salesInvoiceDetail/214/all/44
     1.  exp.delivery date in incorrect. [how-to-select-exp-delivery-date-during-invoicing-as-invoice-does-not-have-delivery]
 7.  in SO Total order value is changing based on tab changes.
+
+---
+
+1. show service and products in invoice connection as + icon
+2. there will not be days in front of COD.
+3. pre-receiving worksheet -> show list of product with blank filled data.
+4. change Freight bill -> vendor bill

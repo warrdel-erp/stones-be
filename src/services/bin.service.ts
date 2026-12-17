@@ -44,8 +44,8 @@ export async function create(payload: any, defaultLocationId: number) {
   });
 }
 
-export async function getAll() {
-  return await binRepository.getAllBins();
+export async function getAll(status?: string) {
+  return await binRepository.getAllBins(status);
 }
 
 export async function getOne(id: number) {

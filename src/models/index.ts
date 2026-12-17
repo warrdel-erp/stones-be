@@ -86,6 +86,7 @@ import OpportunityQuotationInventoryProduct from "./opportunityQuotationInventor
 import SalesOrderRequirementLine from "./salesOrderRequirementLine.model";
 import Event from "./event.model";
 import EventLog from "./eventLog.model";
+import PasswordResetToken from "./passwordResetToken.model";
 
 // Event & EventLog associations
 Event.hasMany(EventLog, { foreignKey: "eventId", as: "logs" });
@@ -94,6 +95,14 @@ Event.belongsTo(User, { foreignKey: "userId", as: "user" });
 User.hasMany(Event, { foreignKey: "userId", as: "events" });
 Event.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 Client.hasMany(Event, { foreignKey: "clientId", as: "events" });
+
+// PasswordResetToken associations
+Account.hasMany(PasswordResetToken, { foreignKey: "accountId", as: "passwordResetTokens" });
+PasswordResetToken.belongsTo(Account, { foreignKey: "accountId", as: "account" });
+User.hasMany(PasswordResetToken, { foreignKey: "userId", as: "passwordResetTokens" });
+PasswordResetToken.belongsTo(User, { foreignKey: "userId", as: "user" });
+Client.hasMany(PasswordResetToken, { foreignKey: "clientId", as: "passwordResetTokens" });
+PasswordResetToken.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 
 // Opportunity associations
 Opportunity.belongsTo(Client, { foreignKey: "clientId", as: "client" });
@@ -1261,4 +1270,5 @@ export {
   RolePermission,
   Event,
   EventLog,
+  PasswordResetToken,
 };

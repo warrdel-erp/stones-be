@@ -133,8 +133,8 @@ export const assignbinInventoryProducts = async (inventoryProduct: Array<{ id: n
 
             // If binId is provided, update the corresponding inventory product
             if (binId !== undefined) {
-                const intProduct: any = await models.InventoryProduct.findByPk(id, {
-                    attributes: ['id'],
+                const intProduct: any = await scoped(models.InventoryProduct).findByPk(id, {
+                    attributes: ['id', 'status', 'combinedNumber'],
                     transaction
                 });
 
@@ -142,10 +142,20 @@ export const assignbinInventoryProducts = async (inventoryProduct: Array<{ id: n
                     throw new AppError(`Slab with id ${id} not found`, 404);
                 }
 
+                if (intProduct.status !== INVENTORY_ITEM_STATUS.IN_INVENTORY) {
+                    throw new AppError(
+                        `Only IN_INVENTORY products can be assigned or moved to a bin. Item ${intProduct.combinedNumber || `#${id}`} has status ${intProduct.status}.`,
+                        400
+                    );
+                }
+
                 const [updatedInventoryProduct] = await scoped(models.InventoryProduct).update(
                     { binId },
                     {
-                        where: { id: intProduct.id },
+                        where: {
+                            id: intProduct.id,
+                            status: INVENTORY_ITEM_STATUS.IN_INVENTORY
+                        },
                         transaction,
                         individualHooks: true
                     }

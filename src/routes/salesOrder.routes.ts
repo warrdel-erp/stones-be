@@ -49,6 +49,9 @@ router.put(
 // Publish Sales Order
 router.put("/:id/publish", authenticateUser, salesOrderController.publishSalesOrder);
 
+// Cancel Sales Order
+router.put("/:id/cancel", authenticateUser, salesOrderController.cancelSalesOrder);
+
 // Update Sales Order
 router.put(
   "/:id",

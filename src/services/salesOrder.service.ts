@@ -1,16 +1,21 @@
+import Decimal from "decimal.js";
 import _ from "lodash";
 import { Op, Transaction } from "sequelize";
 import { sequelize } from "../config/database";
-import { SALES_TAX } from "../constants";
-import { ACTIVITY_REFERENCE_TYPE, ACTIVITY_TYPE, HOLD_STAGES, SALES_ORDER_STATUS, SALE_ORDER_PRODUCT_STAGES } from "../constants/tableTypes";
-import { getPercentageValueFromValue } from "../helper";
+import { INVENTORY_ITEM_STATUS, SALES_TAX } from "../constants";
+import { ACTIVITY_REFERENCE_TYPE, ACTIVITY_TYPE, HOLD_STAGES, PACKAGING_LIST_STAGES, SALES_ORDER_STATUS, SALE_ORDER_PRODUCT_STAGES } from "../constants/tableTypes";
+import { getPercentageValueFromValue, sumDecimal } from "../helper";
 import { AppError } from "../helper/appError";
 import { decimalAdd } from "../helper/decimal";
 import * as models from "../models";
 import * as clientRepository from "../repositories/client.repository";
 import * as customerRepository from "../repositories/customer.repository";
+import * as deliveryRepository from "../repositories/delivery.repository";
 import * as holdRepository from "../repositories/hold.repository";
+import * as inventoryProductRepository from "../repositories/inventoryProduct.repository";
+import * as loadingOrderRepository from "../repositories/loadingOrder.repository";
 import * as notesRepository from "../repositories/notes.repository";
+import * as packagingListRepository from "../repositories/packagingList.repository";
 import * as salesOrderRepository from "../repositories/salesOrder.repository";
 import * as salesOrderProductRepository from "../repositories/salesOrderProduct.repository";
 import * as salesOrderInvoiceServiceRepository from "../repositories/salesOrderInvoiceService.repository";
@@ -184,6 +189,8 @@ export const getAllSalesOrders = async (
     data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, { ...cleanFilter, status: SALES_ORDER_STATUS.OPEN }, search);
   } else if (filter.tab == "CLOSED") {
     data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, { ...cleanFilter, status: SALES_ORDER_STATUS.CLOSED }, search);
+  } else if (filter.tab == "CANCELLED") {
+    data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, { ...cleanFilter, status: SALES_ORDER_STATUS.CANCELLED }, search);
   } else if (filter.tab == "DRAFT") {
     data = await salesOrderRepository.getAllSalesOrders(page, limit, clientId, { ...cleanFilter, status: SALES_ORDER_STATUS.DRAFT }, search);
   } else {
@@ -529,6 +536,10 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
       throw new AppError("Unauthorized access to this Sales Order", 403);
     }
 
+    if (isSalesOrderClosed(salesOrder)) {
+      throw new AppError("Sales Order is closed or cancelled and cannot be edited.", 400);
+    }
+
     // Check if there are any invoices
     const invoiceCount = await models.SalesOrderInvoice.count({
       where: { salesOrderId: id },
@@ -632,6 +643,10 @@ export const updateSalesOrderDiscount = async (
     }
     if (salesOrder.clientId !== clientId) {
       throw new AppError("Unauthorized access to this Sales Order", 403);
+    }
+
+    if (isSalesOrderClosed(salesOrder)) {
+      throw new AppError("Sales Order is closed or cancelled and cannot be edited.", 400);
     }
     if (isSalesOrderClosed(salesOrder)) {
       throw new AppError("Cannot update discount on a closed Sales Order.", 400);
@@ -836,5 +851,122 @@ export const updateSalesOrder = async (
 
     return await getSalesOrderById(id);
   });
+};
+
+export const cancelSalesOrder = async (id: number, clientId: number) => {
+  await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_CANCEL, async ({ transaction }) => {
+    const salesOrder: any = await salesOrderRepository.findSalesOrderByIdAndClientId(id, clientId, transaction);
+
+    if (!salesOrder) {
+      throw new AppError("Sales Order not found", 404);
+    }
+
+    if (salesOrder.status === SALES_ORDER_STATUS.CANCELLED) {
+      throw new AppError("Sales Order is already cancelled.", 400);
+    }
+
+    if (salesOrder.status === SALES_ORDER_STATUS.CLOSED) {
+      throw new AppError("Cannot cancel a closed Sales Order.", 400);
+    }
+
+    // 1. Block if any invoice exists or any SO product / Pick List has been invoiced
+    const [invoiceCount, salesOrderProducts, packagingLists, loadingOrders] = await Promise.all([
+      salesOrderRepository.countInvoicesForSalesOrder(id, transaction),
+      salesOrderProductRepository.getSalesOrderProductsBySalesOrderIdSimple(id, transaction),
+      packagingListRepository.getPackagingListsBySalesOrderIdSimple(id, transaction),
+      loadingOrderRepository.getLoadingOrdersBySalesOrderIdSimple(id, transaction),
+    ]);
+
+    const hasInvoicedProduct = salesOrderProducts.some(
+      (sop: any) => sop.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED
+    );
+    const hasInvoicedPackagingList = packagingLists.some(
+      (pl: any) => pl.stage === PACKAGING_LIST_STAGES.INVOICED
+    );
+
+    if (invoiceCount > 0 || hasInvoicedProduct || hasInvoicedPackagingList) {
+      throw new AppError(
+        "Cannot cancel Sales Order because one or more invoices have already been created.",
+        400
+      );
+    }
+
+    // 2. Block if any active delivery exists (status not rejected / canceled)
+    const plIds = packagingLists.map((pl: any) => pl.id);
+    const loIds = loadingOrders.map((lo: any) => lo.id);
+    const sopIds = salesOrderProducts.map((sop: any) => sop.id);
+
+    const hasActiveDeliveries = await deliveryRepository.hasActiveDeliveriesForSalesOrder(
+      plIds,
+      loIds,
+      sopIds,
+      transaction
+    );
+    if (hasActiveDeliveries) {
+      throw new AppError(
+        "Cannot cancel Sales Order because active deliveries are present.",
+        400
+      );
+    }
+
+    // 3. Block if any unsettled advance deposits exist
+    const deposits: any[] = await salesOrderRepository.getAdvancedDepositsWithSettlementsForSO(
+      id,
+      transaction
+    );
+    const hasUnsettledDeposit = deposits.some((deposit: any) => {
+      const settled = sumDecimal(deposit.settlements || [], "amount");
+      return new Decimal(deposit.amount || 0).minus(new Decimal(settled)).gt(0);
+    });
+    if (hasUnsettledDeposit) {
+      throw new AppError(
+        "Cannot cancel Sales Order because unsettled advance deposits exist.",
+        400
+      );
+    }
+
+    // 4. Collect inventory products allocated to non-canceled SO products so we only release active allocations
+    const inventoryProductIds = Array.from(
+      new Set(
+        salesOrderProducts
+          .filter((sop: any) => sop.stage !== SALE_ORDER_PRODUCT_STAGES.CANCELED)
+          .map((sop: any) => sop.inventoryProductId)
+          .filter(Boolean)
+      )
+    ) as number[];
+
+    // 5. Cancel all non-canceled Pick Lists, Loading Orders, and Sales Order Products
+    await packagingListRepository.cancelNonCanceledPackagingListsBySalesOrderId(id, transaction);
+    await loadingOrderRepository.cancelNonCanceledLoadingOrdersBySalesOrderId(id, transaction);
+    await salesOrderProductRepository.cancelNonCanceledSalesOrderProductsBySalesOrderId(id, transaction);
+
+    // 6. Release allocated inventory products back to IN_INVENTORY
+    if (inventoryProductIds.length > 0) {
+      await inventoryProductRepository.updateInventoryProductStatusesByIds(
+        inventoryProductIds,
+        INVENTORY_ITEM_STATUS.IN_INVENTORY,
+        transaction
+      );
+    }
+
+    // 7. Update Sales Order status to cancelled
+    await salesOrderRepository.updateSalesOrderStatus(id, SALES_ORDER_STATUS.CANCELLED, transaction);
+
+    // 8. Log activity
+    await activityService.logActivity(
+      {
+        clientId: salesOrder.clientId,
+        activityType: ACTIVITY_TYPE.SALES_ORDER_CREATION,
+        referenceId: salesOrder.id,
+        referenceType: ACTIVITY_REFERENCE_TYPE.SALES_ORDER,
+        title: "Sales Order Cancelled",
+        description: `Sales Order #${salesOrder.clientSoNumber || salesOrder.id} was cancelled.`,
+        locationId: salesOrder.locationId,
+      },
+      transaction
+    );
+  });
+
+  return await getSalesOrderById(id);
 };
 

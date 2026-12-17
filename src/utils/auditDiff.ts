@@ -1,5 +1,5 @@
 const SENSITIVE_KEY_REGEX =
-  /^(password|passwd|pwd|token|accesstoken|refreshtoken|authtoken|secret|secretkey|apikey|privatekey|cvv|creditcard|cardnumber|ssn|authorization)$/i;
+  /^(password|oldpassword|newpassword|confirmpassword|passwd|pwd|token|resettoken|tokenhash|accesstoken|refreshtoken|authtoken|secret|secretkey|apikey|privatekey|cvv|creditcard|cardnumber|ssn|authorization)$/i;
 
 /**
  * Recursively sanitizes data to redact passwords, tokens, secrets, and sensitive credentials.

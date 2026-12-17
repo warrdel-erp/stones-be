@@ -488,31 +488,38 @@ export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldNam
 
 export const getInventoryProductsByBinId = async (req: AuthRequest, binId: number, excludeSoldCanceled = false, productId?: number) => {
   const where: any = { binId };
-  const statusConditions: any[] = [];
-  if (excludeSoldCanceled) {
-    statusConditions.push({ [Op.notIn]: ['SOLD', 'CANCELED'] });
-  }
+  const validStatuses = Object.values(INVENTORY_ITEM_STATUS) as string[];
+  const requestedStatus = typeof req.query.status === "string" ? req.query.status : undefined;
 
-  if (req.query.excludeAllocated === 'true') {
-    const includeIds = req.query.includeIds ? String(req.query.includeIds).split(',').map(Number).filter(Boolean) : [];
-    
-    if (includeIds.length > 0) {
-      where[Op.and] = where[Op.and] || [];
-      where[Op.and].push({
-        [Op.or]: [
-          { status: { [Op.ne]: 'ALLOCATED' } },
-          { id: { [Op.in]: includeIds } }
-        ]
-      });
-    } else {
-      statusConditions.push({ [Op.ne]: 'ALLOCATED' });
+  if (requestedStatus && validStatuses.includes(requestedStatus)) {
+    where.status = requestedStatus;
+  } else {
+    const statusConditions: any[] = [];
+    if (excludeSoldCanceled) {
+      statusConditions.push({ [Op.notIn]: ['SOLD', 'CANCELED'] });
     }
-  }
 
-  if (statusConditions.length === 1) {
-    where.status = statusConditions[0];
-  } else if (statusConditions.length > 1) {
-    where.status = { [Op.and]: statusConditions };
+    if (req.query.excludeAllocated === 'true') {
+      const includeIds = req.query.includeIds ? String(req.query.includeIds).split(',').map(Number).filter(Boolean) : [];
+
+      if (includeIds.length > 0) {
+        where[Op.and] = where[Op.and] || [];
+        where[Op.and].push({
+          [Op.or]: [
+            { status: { [Op.ne]: 'ALLOCATED' } },
+            { id: { [Op.in]: includeIds } }
+          ]
+        });
+      } else {
+        statusConditions.push({ [Op.ne]: 'ALLOCATED' });
+      }
+    }
+
+    if (statusConditions.length === 1) {
+      where.status = statusConditions[0];
+    } else if (statusConditions.length > 1) {
+      where.status = { [Op.and]: statusConditions };
+    }
   }
 
   if (productId) {
@@ -558,6 +565,9 @@ export const getInventoryProductsByBinId = async (req: AuthRequest, binId: numbe
         association: "slab",
         where: slabWhereBin || undefined,
         required: !!slabWhereBin,
+      },
+      {
+        association: 'genericProduct'
       },
       {
         association: 'cartItem',

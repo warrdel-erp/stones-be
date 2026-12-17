@@ -597,6 +597,34 @@ export const updatePackagingList = async (id: number, data: any, transaction?: T
   return packagingList;
 };
 
+export const getPackagingListsBySalesOrderIdSimple = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.PackagingList).findAll({
+    where: { salesOrderId },
+    attributes: ["id", "stage"],
+    transaction,
+  });
+};
+
+export const cancelNonCanceledPackagingListsBySalesOrderId = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.PackagingList).update(
+    { stage: PACKAGING_LIST_STAGES.CANCELED },
+    {
+      where: {
+        salesOrderId,
+        stage: { [Op.ne]: PACKAGING_LIST_STAGES.CANCELED },
+      },
+      transaction,
+      individualHooks: true,
+    }
+  );
+};
+
 // Get latest PL number
 export const getPlNumber = async (clientId: number, salesOrderId?: number) => {
   const clientPlNumber = await getPreviewSequenceNumber({

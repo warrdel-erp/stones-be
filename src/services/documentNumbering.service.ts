@@ -147,6 +147,52 @@ export const allocateDocumentSequenceAndCode = async (params: {
 };
 
 /**
+ * Advances a document type's sequence `lastNumber` forward to `minLastNumber`
+ * if the current sequence is behind (never moves backwards).
+ */
+export const advanceDocumentSequenceIfBehind = async (params: {
+  clientId: number;
+  documentType: DOCUMENT_NUMBERING_TYPE;
+  minLastNumber: number;
+  transaction?: Transaction;
+}): Promise<{ updated: boolean; lastNumber: number }> => {
+  const { clientId, documentType, minLastNumber, transaction } = params;
+
+  if (!Number.isInteger(minLastNumber) || minLastNumber <= 0) {
+    return { updated: false, lastNumber: 0 };
+  }
+
+  const run = async (t: Transaction) => {
+    const config = await getOrInitConfig(clientId, documentType, t);
+    const currentYear = new Date().getFullYear();
+    const scopeKey =
+      config.sequenceReset === SEQUENCE_RESET_FREQUENCY.YEARLY
+        ? String(currentYear)
+        : GLOBAL_SCOPE_KEY;
+
+    await sequenceRepo.ensureSequenceRecord(clientId, documentType, scopeKey, 0, t);
+    const lockedSequence = await sequenceRepo.findSequenceForUpdate(clientId, documentType, scopeKey, t);
+
+    if (!lockedSequence) {
+      throw new AppError(`Failed to lock sequence record for ${documentType}`, 500);
+    }
+
+    const currentLast = Number(lockedSequence.lastNumber) || 0;
+    if (minLastNumber > currentLast) {
+      await sequenceRepo.updateSequenceLastNumber(lockedSequence.id!, minLastNumber, t);
+      return { updated: true, lastNumber: minLastNumber };
+    }
+
+    return { updated: false, lastNumber: currentLast };
+  };
+
+  if (transaction) {
+    return await run(transaction);
+  }
+  return await sequelize.transaction(run);
+};
+
+/**
  * Preview document code for a given document type and next sequence number.
  */
 export const previewDocumentCode = async (params: {

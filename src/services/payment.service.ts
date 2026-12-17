@@ -170,7 +170,7 @@ export const processPayment = async (paymentData: any, billsData: any[], locatio
   // Begin transaction
   return await withAuditEvent(AUDIT_EVENTS.PAYMENT_CREATE, async ({ transaction }) => {
     // Step 1: Create Payment
-    const payment: any = await paymentRepository.createPayment({ ...paymentData, accountId: paymentData.account, status: PAYMENT_STATUS.COMPLETE }, transaction);
+    const payment: any = await paymentRepository.createPayment({ ...paymentData, accountId: paymentData.account ?? paymentData.accountId, status: PAYMENT_STATUS.COMPLETE }, transaction);
 
     // Step 2: Handle Credit Note Creation (if creditNote exists in paymentData)
     let creditDebitNote = {}

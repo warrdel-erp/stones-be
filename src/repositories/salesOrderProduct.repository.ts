@@ -265,3 +265,30 @@ export const updateSalesOrderProductsByPackagingListId = async (
     transaction
   });
 };
+
+export const getSalesOrderProductsBySalesOrderIdSimple = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.SalesOrderProduct).findAll({
+    where: { salesOrderId },
+    attributes: ["id", "stage", "inventoryProductId"],
+    transaction,
+  });
+};
+
+export const cancelNonCanceledSalesOrderProductsBySalesOrderId = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.SalesOrderProduct).update(
+    { stage: SALE_ORDER_PRODUCT_STAGES.CANCELED, picked: false },
+    {
+      where: {
+        salesOrderId,
+        stage: { [Op.ne]: SALE_ORDER_PRODUCT_STAGES.CANCELED },
+      },
+      transaction,
+    }
+  );
+};

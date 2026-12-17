@@ -28,7 +28,7 @@ import * as ledgerAccountService from "../services/ledgerAccount.service";
 import * as packagingListService from "../services/packagingList.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import { scoped } from '../utils/scoped';
-import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { isSalesOrderClosed, isSalesOrderDraft } from "../utils/salesOrder.util";
 import { calculateVariableServiceQuantity, getServiceRateUnit } from "../utils/tradeService.util";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
@@ -50,6 +50,9 @@ export const createLoadingOrder = async (data: any) => {
     }
     if (isSalesOrderDraft(salesOrder)) {
       throw new AppError("Cannot create a Loading Order for an unconfirmed Sales Order. Please confirm the Sales Order first.", 400);
+    }
+    if (isSalesOrderClosed(salesOrder)) {
+      throw new AppError("Cannot create a Loading Order for a closed or cancelled Sales Order.", 400);
     }
 
     // Determine the distinct packaging lists involved.

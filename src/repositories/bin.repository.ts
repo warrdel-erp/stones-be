@@ -1,6 +1,7 @@
 import * as models from "../models";
 import { scoped } from "../utils/scoped";
 import { sequelize } from "../config/database";
+import { INVENTORY_ITEM_STATUS } from "../constants";
 
 export async function findBinsByLocation(locationId: number) {
   return await scoped(models.Bin).findAll({
@@ -19,7 +20,13 @@ export const createBin = async (payload: any, options: any = {}) => {
   return await scoped(models.Bin).create(payload, options);
 };
 
-export const getAllBins = async () => {
+export const getAllBins = async (status?: string) => {
+  const validStatuses = Object.values(INVENTORY_ITEM_STATUS) as string[];
+  const statusFilterSql =
+    status && validStatuses.includes(status)
+      ? `AND ip.status = '${status}'`
+      : `AND ip.status NOT IN ('SOLD', 'CANCELED')`;
+
   return await scoped(models.Bin).findAll({
     attributes: {
       include: [
@@ -27,7 +34,10 @@ export const getAllBins = async () => {
           sequelize.literal(`(
             SELECT COUNT(*)
             FROM inventory_products AS ip
-            WHERE ip.binId = bins.id AND ip.isSlabType = true
+            WHERE ip.binId = bins.id
+              AND ip.clientId = bins.clientId
+              AND ip.isSlabType = true
+              ${statusFilterSql}
           )`),
           "slabCount",
         ],
@@ -35,7 +45,10 @@ export const getAllBins = async () => {
           sequelize.literal(`(
             SELECT COUNT(*)
             FROM inventory_products AS ip
-            WHERE ip.binId = bins.id AND ip.isSlabType = false
+            WHERE ip.binId = bins.id
+              AND ip.clientId = bins.clientId
+              AND ip.isSlabType = false
+              ${statusFilterSql}
           )`),
           "genericCount",
         ],

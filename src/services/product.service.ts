@@ -75,7 +75,28 @@ export const fetchAllProducts = async (
   search?: string,
   filter?: any
 ) => {
-  return await productRepository.getAllProductsMinimal(page, limit, search, filter);
+  const result = await productRepository.getAllProductsMinimal(page, limit, search, filter);
+
+  result.products = await Promise.all(
+    result.products.map(async (product: any) => {
+      const plainProduct = typeof product.get === "function" ? product.get({ plain: true }) : product;
+
+      if (plainProduct.images && plainProduct.images.length > 0) {
+        const primaryImg = plainProduct.images[0];
+        if (primaryImg.s3File?.s3Bucket && primaryImg.s3File?.s3Key) {
+          primaryImg.s3File.url = await generateSignedGetUrl(primaryImg.s3File.s3Bucket, primaryImg.s3File.s3Key);
+        }
+        plainProduct.primaryImage = primaryImg;
+      } else {
+        plainProduct.primaryImage = null;
+      }
+      delete plainProduct.images;
+
+      return plainProduct;
+    })
+  );
+
+  return result;
 };
 
 // Fetch all products

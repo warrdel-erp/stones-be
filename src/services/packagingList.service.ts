@@ -24,7 +24,7 @@ import * as packagingListService from "../services/packagingList.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import * as tradeServiceRepository from "../repositories/tradeService.repository";
 import * as tradeServiceService from '../services/tradeService.service';
-import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { isSalesOrderClosed, isSalesOrderDraft } from "../utils/salesOrder.util";
 import { calculateVariableServiceQuantity, getServiceRateUnit } from "../utils/tradeService.util";
 
 import Decimal from "decimal.js";
@@ -67,6 +67,9 @@ export const createPackagingList = async (data: any) => {
     }
     if (isSalesOrderDraft(salesOrder)) {
       throw new AppError("Cannot create a Pick List for an unconfirmed Sales Order. Please confirm the Sales Order first.", 400);
+    }
+    if (isSalesOrderClosed(salesOrder)) {
+      throw new AppError("Cannot create a Pick List for a closed or cancelled Sales Order.", 400);
     }
 
     let packagingList: any = await packagingListRepository.createPackagingList({ ...data, salesOrderId }, transaction);
@@ -1401,34 +1404,56 @@ const validatePackagingListForCancel = (packagingList: any) => {
 };
 
 // Helper to check and validate active deliveries
-const validateNoActiveDeliveries = async (packagingListId: number) => {
-  const activeDeliveries = await deliveryRepository.findExistingDeliveryAddressesByReferenceIds([packagingListId], 'packagingList');
-  if (activeDeliveries && activeDeliveries.length > 0) {
+const validateNoActiveDeliveries = async (
+  packagingListId: number,
+  loIds: number[],
+  sopIds: number[],
+  transaction: Transaction
+) => {
+  const hasActiveDeliveries = await deliveryRepository.hasActiveDeliveriesForSalesOrder(
+    [packagingListId],
+    loIds,
+    sopIds,
+    transaction
+  );
+  if (hasActiveDeliveries) {
     throw new AppError("Cannot cancel Packaging List because active deliveries are present.", 400);
   }
 };
 
 // Helper to update all packaging list related records to canceled
-const performPackagingListCancelUpdates = async (id: number, transaction: Transaction) => {
+const performPackagingListCancelUpdates = async (
+  id: number,
+  salesOrderProducts: any[],
+  transaction: Transaction
+) => {
   // Update Packaging List stage
   await packagingListRepository.updatePackagingList(id, { stage: PACKAGING_LIST_STAGES.CANCELED }, transaction);
 
-  // Get associated sales order products
-  const salesOrderProducts = await salesOrderProductRepository.getSalesOrderProductsByPackagingListId(id, transaction);
-
-  // Update Sales Order Products stage and picked status
+  // Revert Sales Order Products back to Sales Order stage (still allocated to SO)
   await salesOrderProductRepository.updateSalesOrderProductsByPackagingListId(
     id,
-    { stage: SALE_ORDER_PRODUCT_STAGES.CANCELED, picked: false },
+    {
+      stage: SALE_ORDER_PRODUCT_STAGES.SALES_ORDER,
+      packagingListId: null,
+      loadingOrderId: null,
+      picked: false,
+      plRemeasureLength: null,
+      plRemeasureWidth: null,
+      loRemeasureLength: null,
+      loRemeasureWidth: null,
+    },
     transaction
   );
 
-  // Update Inventory Products status back to IN_INVENTORY
-  const inventoryProductIds = salesOrderProducts.map((sop: any) => sop.inventoryProductId).filter(Boolean);
+  // Keep Inventory Products as ALLOCATED since they are still part of the Sales Order
+  const inventoryProductIds = Array.from(
+    new Set(salesOrderProducts.map((sop: any) => sop.inventoryProductId).filter(Boolean))
+  ) as number[];
   if (inventoryProductIds.length > 0) {
     await inventoryProductRepository.updateInventoryProductStatusesByIds(
       inventoryProductIds,
-      INVENTORY_ITEM_STATUS.IN_INVENTORY,
+      INVENTORY_ITEM_STATUS.ALLOCATED,
       transaction
     );
   }
@@ -1450,11 +1475,24 @@ export const cancelPackagingList = async (id: number) => {
     // 2. State validation
     validatePackagingListForCancel(packagingList);
 
-    // 3. Active deliveries check
-    await validateNoActiveDeliveries(id);
+    // 3. Fetch associated sales order products & ensure none are invoiced
+    const salesOrderProducts = await salesOrderProductRepository.getSalesOrderProductsByPackagingListId(id, transaction);
+    const hasInvoicedProduct = salesOrderProducts.some(
+      (sop: any) => sop.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED
+    );
+    if (hasInvoicedProduct) {
+      throw new AppError("Cannot cancel Packaging List because one or more of its products have already been invoiced.", 400);
+    }
 
-    // 4. Update stages, statuses and revert allocations
-    await performPackagingListCancelUpdates(id, transaction);
+    // 4. Active deliveries check across PL, associated LOs, and SO products
+    const loIds = Array.from(
+      new Set(salesOrderProducts.map((sop: any) => sop.loadingOrderId).filter(Boolean))
+    ) as number[];
+    const sopIds = salesOrderProducts.map((sop: any) => sop.id);
+    await validateNoActiveDeliveries(id, loIds, sopIds, transaction);
+
+    // 5. Update stages, cancel associated LOs, and keep inventory allocated to SO
+    await performPackagingListCancelUpdates(id, salesOrderProducts, transaction);
 
     const { clientId, locationId } = packagingList;
 

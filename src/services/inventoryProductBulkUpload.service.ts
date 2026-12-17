@@ -5,6 +5,8 @@ import * as models from "../models";
 import { INVENTORY_ITEM_STATUS } from "../constants";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { advanceDocumentSequenceIfBehind } from "./documentNumbering.service";
+import { DOCUMENT_NUMBERING_TYPE } from "../models/documentNumberingConfig.model";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entry Point
@@ -52,6 +54,17 @@ export const bulkUploadInventoryProducts = async (fileBuffer: Buffer, userId: nu
 
     // Stage 5: Execute — bulk inserts in three ordered waves
     const createdCount = await executeBulkInventory(finalRows, transaction);
+
+    // Stage 6: Advance PO sequence if uploaded serials contain a higher PO number
+    const maxUploadedPoNumber = extractMaxPoNumberFromSerials(finalRows);
+    if (maxUploadedPoNumber !== null) {
+      await advanceDocumentSequenceIfBehind({
+        clientId,
+        documentType: DOCUMENT_NUMBERING_TYPE.PURCHASE_ORDER,
+        minLastNumber: maxUploadedPoNumber,
+        transaction,
+      });
+    }
 
     return { createdCount };
   });
@@ -654,4 +667,31 @@ const executeBulkInventory = async (rows: any[], transaction: any) => {
 
 
   return createdInventoryProducts.length;
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Stage 6 Helper: Extract Max PO Number from Uploaded Serials
+// ─────────────────────────────────────────────────────────────────────────────
+
+const MAX_INT32_PO_NUMBER = 2147483646; // Leaves room for +1 in MySQL signed INT (clientPoNumber)
+
+const extractMaxPoNumberFromSerials = (rows: Array<{ combinedNumber?: string | null }>): number | null => {
+  let maxPoNumber: number | null = null;
+
+  for (const row of rows) {
+    if (!row.combinedNumber || typeof row.combinedNumber !== "string") continue;
+
+    const firstSegment = row.combinedNumber.split("-")[0];
+    const match = firstSegment.match(/^(\d+)/);
+    if (!match) continue;
+
+    const parsed = Number(match[1]);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > MAX_INT32_PO_NUMBER) continue;
+
+    if (maxPoNumber === null || parsed > maxPoNumber) {
+      maxPoNumber = parsed;
+    }
+  }
+
+  return maxPoNumber;
 };

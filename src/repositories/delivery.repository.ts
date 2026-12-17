@@ -46,6 +46,59 @@ export const findExistingDeliveryItemsBySopIds = async (sopIds: number[]) => {
     });
 };
 
+export const hasActiveDeliveriesForSalesOrder = async (
+    plIds: number[],
+    loIds: number[],
+    sopIds: number[],
+    transaction?: Transaction
+): Promise<boolean> => {
+    const inactiveStatuses = [DELIVERY_STATUS.REJECTED, DELIVERY_STATUS.CANCELED];
+
+    if (plIds.length > 0) {
+        const plDelivery = await scoped(models.DeliveryAddress).findOne({
+            where: { referenceId: { [Op.in]: plIds }, referenceType: 'packagingList' },
+            include: [
+                {
+                    association: 'delivery',
+                    where: { status: { [Op.notIn]: inactiveStatuses } },
+                },
+            ],
+            transaction,
+        });
+        if (plDelivery) return true;
+    }
+
+    if (loIds.length > 0) {
+        const loDelivery = await scoped(models.DeliveryAddress).findOne({
+            where: { referenceId: { [Op.in]: loIds }, referenceType: 'loadingOrder' },
+            include: [
+                {
+                    association: 'delivery',
+                    where: { status: { [Op.notIn]: inactiveStatuses } },
+                },
+            ],
+            transaction,
+        });
+        if (loDelivery) return true;
+    }
+
+    if (sopIds.length > 0) {
+        const itemDelivery = await scoped(models.DeliveryItem).findOne({
+            where: { salesOrderProductId: { [Op.in]: sopIds } },
+            include: [
+                {
+                    association: 'delivery',
+                    where: { status: { [Op.notIn]: inactiveStatuses } },
+                },
+            ],
+            transaction,
+        });
+        if (itemDelivery) return true;
+    }
+
+    return false;
+};
+
 export const createDelivery = async (
     truckId: number, 
     clientId: number, 

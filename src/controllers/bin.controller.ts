@@ -22,7 +22,8 @@ export const createBin = catchAsync(async (req: AuthRequest, res: Response) => {
 });
 
 export const getAllBins = catchAsync(async (req: AuthRequest, res: Response) => {
-  const bins = await binService.getAll();
+  const status = typeof req.query.status === "string" ? req.query.status : undefined;
+  const bins = await binService.getAll(status);
   SuccessResponse(res, 200, "Bins fetched", bins);
 });
 

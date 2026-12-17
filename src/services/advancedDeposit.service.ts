@@ -16,7 +16,7 @@ import { sumDecimal } from "../helper";
 import Decimal from "decimal.js";
 import { scoped } from "../utils/scoped";
 import { Op } from "sequelize";
-import { isSalesOrderDraft } from "../utils/salesOrder.util";
+import { isSalesOrderClosed, isSalesOrderDraft } from "../utils/salesOrder.util";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
 interface CreateAdvancedDepositDTO {
@@ -108,6 +108,10 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
             throw new AppError("Cannot add advance deposit to an unconfirmed Sales Order. Please confirm the Sales Order first.", 400);
         }
 
+        if (isSalesOrderClosed(salesOrder)) {
+            throw new AppError("Cannot add advance deposit to a closed or cancelled Sales Order.", 400);
+        }
+
         // Validate that the deposit amount does not exceed the uninvoiced SO product total (including tax)
         const maxAllowed = await getMaxDepositAmountForSO(data.salesOrderId);
         const requestedAmount = new Decimal(data.amount);
@@ -140,6 +144,7 @@ export const createAdvancedDeposit = async (data: CreateAdvancedDepositDTO, loca
                 referenceNo: advancedDeposit.id,
                 status: "completed",
                 clientId: salesOrder.clientId,
+                accountId: data.accountId,
                 paymentFor: 'ADVANCED_DEPOSIT',
                 paymentForId: advancedDeposit.id
             },

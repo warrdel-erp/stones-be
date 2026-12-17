@@ -416,6 +416,34 @@ export const updateLoadingOrderByPackagingListId = async (
   });
 };
 
+export const getLoadingOrdersBySalesOrderIdSimple = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.LoadingOrder).findAll({
+    where: { salesOrderId },
+    attributes: ["id", "status"],
+    transaction,
+  });
+};
+
+export const cancelNonCanceledLoadingOrdersBySalesOrderId = async (
+  salesOrderId: number,
+  transaction?: Transaction
+) => {
+  return await scoped(models.LoadingOrder).update(
+    { status: "canceled" },
+    {
+      where: {
+        salesOrderId,
+        status: { [Op.ne]: "canceled" },
+      },
+      transaction,
+      individualHooks: true,
+    }
+  );
+};
+
 export const getAllLoadingOrdersForDelivery = async (page: number, limit: number, clientId: number, filters?: any) => {
   const offset = (page - 1) * limit;
   const whereClause: any = { ...filters };

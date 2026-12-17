@@ -160,3 +160,12 @@ export const updateSalesOrder = catchAsync(async (req: AuthRequest, res: Respons
   return SuccessResponse(res, 200, "Sales Order updated successfully", updatedSalesOrder);
 });
 
+// Cancel Sales Order
+export const cancelSalesOrder = catchAsync(async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+  const clientId = Number(req.user?.clientId);
+
+  const cancelledSalesOrder = await salesOrderService.cancelSalesOrder(Number(id), clientId);
+  return SuccessResponse(res, 200, "Sales Order cancelled successfully", cancelledSalesOrder);
+});
+

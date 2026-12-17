@@ -107,8 +107,15 @@ export const getAllProductsMinimal = async (
       {
         association: "finish",
         attributes: ["id", "name"]
+      },
+      {
+        association: "images",
+        required: false,
+        where: { isPrimary: true },
+        include: [{ association: "s3File" }]
       }
     ],
+    distinct: true,
     attributes: [
       "id",
       "name",
