@@ -1389,3 +1389,4 @@ question--
 15. live validation for create user form
 16. error in role creation
 17. SO from quotation is not showing it's products.
+18. remove type from service category because we've only sales type now.

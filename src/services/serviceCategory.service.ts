@@ -4,7 +4,7 @@ import { AUDIT_EVENTS } from "../constants/auditEvents";
 
 export const create = async (data: any) => {
     return await withAuditEvent(AUDIT_EVENTS.SERVICE_CATEGORY_CREATE, async ({ transaction }) => {
-        return await serviceCategoryRepository.createServiceCategory(data, transaction);
+        return await serviceCategoryRepository.createServiceCategory({ ...data, type: data.type || "sale" }, transaction);
     });
 };
 
