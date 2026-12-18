@@ -6,7 +6,7 @@ import { SuccessResponse } from "../helper/response";
 
 export const createOpportunity = catchAsync(async (req: AuthRequest, res: Response) => {
   const clientId = req.user?.clientId;
-  const createdById = req.user?.id || req.user?.accountId;
+  const createdById = req.user?.accountId;
   const payload = {
     ...req.body,
     clientId,

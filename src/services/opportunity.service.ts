@@ -93,8 +93,39 @@ const computeNextAction = (opp: any): NextAction | null => {
   return null;
 };
 
+const validateTenantAccountId = async (
+  accountId: number | null | undefined,
+  clientId: number,
+  fieldLabel: string,
+  transaction: any
+) => {
+  if (accountId === undefined || accountId === null) return;
+
+  const [userMatch, clientMatch] = await Promise.all([
+    scoped(models.User).findOne({
+      where: { accountId, clientId },
+      attributes: ["id", "accountId"],
+      transaction,
+    }),
+    models.Client.findOne({
+      where: { id: clientId, accountId },
+      attributes: ["id", "accountId"],
+      transaction,
+    }),
+  ]);
+
+  if (!userMatch && !clientMatch) {
+    throw new AppError(`Invalid ${fieldLabel}`, 400);
+  }
+};
+
 export const create = async (payload: any) => {
   return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_CREATE, async ({ transaction }) => {
+    if (payload.clientId) {
+      await validateTenantAccountId(payload.assignedToId, payload.clientId, "assigned user", transaction);
+      await validateTenantAccountId(payload.salespersonId, payload.clientId, "salesperson", transaction);
+    }
+
     if (payload.customerId && payload.clientId) {
       const customer = await scoped(models.Customer).findOne({
         where: { id: payload.customerId, clientId: payload.clientId },
@@ -137,6 +168,9 @@ export const getOne = async (id: number, clientId: number) => {
 
 export const update = async (id: number, clientId: number, payload: any) => {
   return await withAuditEvent(AUDIT_EVENTS.OPPORTUNITY_UPDATE, async ({ transaction }) => {
+    await validateTenantAccountId(payload.assignedToId, clientId, "assigned user", transaction);
+    await validateTenantAccountId(payload.salespersonId, clientId, "salesperson", transaction);
+
     if (payload.customerId) {
       const customer = await scoped(models.Customer).findOne({
         where: { id: payload.customerId, clientId },
