@@ -53,7 +53,17 @@ export async function createTradeService(data: any, transaction?: Transaction) {
             if (!loadingOrder) {
                 throw new AppError("Loading Order not found", 404);
             }
-            if (loadingOrder.invoiced || loadingOrder.stage === PACKAGING_LIST_STAGES.INVOICED) {
+            const existingLoInvoice = await scoped(models.SalesOrderInvoice).findOne({
+                where: { loadingOrderId: data.referenceId },
+                attributes: ["id"],
+                transaction: tx,
+            });
+            const invoicedLoProduct = await scoped(models.SalesOrderProduct).findOne({
+                where: { loadingOrderId: data.referenceId, stage: "invoiced" },
+                attributes: ["id"],
+                transaction: tx,
+            });
+            if (existingLoInvoice || invoicedLoProduct) {
                 throw new AppError("Cannot create Trade Service for an invoiced Loading Order", 400);
             }
 
@@ -129,6 +139,46 @@ export async function listTradeServices(filters: any = {}) {
 
 export async function deleteTradeService(id: number) {
     return await withAuditEvent(AUDIT_EVENTS.TRADE_SERVICE_DELETE, async ({ transaction }) => {
+        const existingTradeService = await tradeServiceRepository.getTradeServiceById(id, transaction);
+        if (!existingTradeService) {
+            throw new AppError("Trade Service not found", 404);
+        }
+
+        const existingData = existingTradeService.get({ plain: true });
+        const { referenceType, referenceId } = existingData;
+
+        if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST) {
+            const packagingListInstance = await packagingListRepository.getPackagingListByIdSimple(referenceId, transaction);
+            const packagingList = packagingListInstance?.get({ plain: true });
+            if (packagingList?.stage === PACKAGING_LIST_STAGES.INVOICED) {
+                throw new AppError("Cannot delete Trade Service for an invoiced Packaging List", 400);
+            }
+        }
+
+        if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.LOADING_ORDER) {
+            const existingLoInvoice = await scoped(models.SalesOrderInvoice).findOne({
+                where: { loadingOrderId: referenceId },
+                attributes: ["id"],
+                transaction,
+            });
+            const invoicedLoProduct = await scoped(models.SalesOrderProduct).findOne({
+                where: { loadingOrderId: referenceId, stage: "invoiced" },
+                attributes: ["id"],
+                transaction,
+            });
+            if (existingLoInvoice || invoicedLoProduct) {
+                throw new AppError("Cannot delete Trade Service for an invoiced Loading Order", 400);
+            }
+        }
+
+        if (referenceType === TRADE_SERVICE_REFERENCE_TYPES.RETURN) {
+            const returnRecord = await returnRepository.getReturnById(referenceId, transaction);
+            const returnData = returnRecord?.get({ plain: true });
+            if (returnData && returnData.status !== RETURN_STATUS.INITIATED) {
+                throw new AppError("Cannot delete Trade Service for a return that is not in initiated status", 400);
+            }
+        }
+
         return await tradeServiceRepository.deleteTradeServiceById(id, transaction);
     });
 }
@@ -166,7 +216,17 @@ export async function updateTradeService(id: number, data: any, transaction?: Tr
             if (!loadingOrder) {
                 throw new AppError("Loading Order not found", 404);
             }
-            if (loadingOrder.invoiced || loadingOrder.stage === PACKAGING_LIST_STAGES.INVOICED) {
+            const existingLoInvoice = await scoped(models.SalesOrderInvoice).findOne({
+                where: { loadingOrderId: referenceId },
+                attributes: ["id"],
+                transaction: tx,
+            });
+            const invoicedLoProduct = await scoped(models.SalesOrderProduct).findOne({
+                where: { loadingOrderId: referenceId, stage: "invoiced" },
+                attributes: ["id"],
+                transaction: tx,
+            });
+            if (existingLoInvoice || invoicedLoProduct) {
                 throw new AppError("Cannot update Trade Service for an invoiced Loading Order", 400);
             }
         }

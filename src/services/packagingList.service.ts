@@ -203,10 +203,25 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
       products[0]?.salesOrder?.tax?.value || products[0]?.taxPercentage || 0
     );
 
+    const serviceTotal = decimal.decimalSum((packagingList.tradeServices || []).map((e: any) => Number(e.total) || 0));
+    const serviceTax = decimal.decimalSum((packagingList.tradeServices || []).map((e: any) => Number(e.taxAmount) || 0));
+    packagingList.serviceTotal = serviceTotal;
+    packagingList.serviceTax = serviceTax;
+
     if (packagingList.loadingOrders && packagingList.loadingOrders.length > 0) {
-      packagingList.loAmounts = calcs.loadingOrder;
+      packagingList.loAmounts = {
+        ...calcs.loadingOrder,
+        serviceCharges: serviceTotal,
+        serviceTax,
+        totalWithServices: decimal.decimalSum([calcs.loadingOrder.total, serviceTotal, serviceTax]),
+      };
     } else {
-      packagingList.amounts = calcs.packagingList;
+      packagingList.amounts = {
+        ...calcs.packagingList,
+        serviceCharges: serviceTotal,
+        serviceTax,
+        totalWithServices: decimal.decimalSum([calcs.packagingList.total, serviceTotal, serviceTax]),
+      };
     }
 
     packagingList.quantities = calcs.quantities;
@@ -336,6 +351,11 @@ export const getPackagingListById = async (id: number) => {
 
   // so product as per product and unitPrice.
   packagingList.products = getNestedSalesOrderProductAccordingToIdAndUnitPrice(packagingList.salesOrderProducts, packagingList.salesOrder?.discountPercentage);
+
+  const internalNoteRecord = packagingList.notes?.find((n: any) => n.type === "internal");
+  if (!packagingList.internalNotes && internalNoteRecord?.description) {
+    packagingList.internalNotes = internalNoteRecord.description;
+  }
 
   return packagingList;
 };
@@ -736,6 +756,8 @@ export const invoicePackagingList = async (id: number, clientId: number, locatio
         discountPercentage: packagingList.salesOrder.discountPercentage,
         discountAmount: invoiceAmountObj.discountAmount,
         termsAndConditions: termsRecord.details,
+        deliveryNotes: packagingList.deliveryNotes || null,
+        internalNotes: packagingList.internalNotes || null,
       },
       transaction
     );
@@ -1266,13 +1288,16 @@ export const getInvoicePreview = async (packagingListId: number) => {
   }
 
   let serviceTotals = 0;
+  let serviceTax = 0;
   // If partial LO was created from this PL, PL's services are not applicable during invoice from PL
   if (!isPartialLO && packagingList.tradeServices?.length) {
     serviceTotals = decimal.decimalSum(packagingList.tradeServices.map((e: any) => e.total));
+    serviceTax = decimal.decimalSum(packagingList.tradeServices.map((e: any) => e.taxAmount || 0));
   }
 
-  // finalAmount = total (with tax) + services
-  const invoiceTotal = decimal.decimalAdd(invoiceAmountObj.total, serviceTotals);
+  const totalTax = decimal.decimalAdd(invoiceAmountObj.tax, serviceTax);
+  // finalAmount = total (with product tax) + services + service tax
+  const invoiceTotal = decimal.decimalSum([invoiceAmountObj.total, serviceTotals, serviceTax]);
 
   // Get deposits for this SO and compute what would be auto-settled
   const salesOrderId = packagingList.salesOrder.id;
@@ -1339,9 +1364,10 @@ export const getInvoicePreview = async (packagingListId: number) => {
   return {
     invoiceSummary: {
       subTotal: invoiceAmountObj.subTotal,
-      taxable: invoiceAmountObj.taxable,
-      tax: invoiceAmountObj.tax,
+      taxable: decimal.decimalAdd(invoiceAmountObj.taxable, serviceTotals),
+      tax: totalTax,
       serviceCharges: serviceTotals,
+      serviceTax,
       total: invoiceTotal,
     },
     depositPreviews,

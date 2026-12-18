@@ -137,6 +137,9 @@ const SalesOrderProduct = sequelize.define(
     finalSqrFt: {
       type: DataTypes.VIRTUAL,
       get() {
+        if (this.get("loadingOrderId")) {
+          return this.get("loSqrFt") || this.get("plSqrFt");
+        }
         return this.get("plSqrFt") || this.get("loSqrFt");
       }
     },

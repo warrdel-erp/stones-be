@@ -85,6 +85,14 @@ export const getAllSalesOrders = async (
         ]
       },
       {
+        association: "actualLoadingOrders",
+        attributes: ["id", "code", "status"],
+      },
+      {
+        association: "salesOrderInvoices",
+        attributes: ["id", "invoiceCode"],
+      },
+      {
         association: "createdBy",
         attributes: ["id", "email"],
         include: [
@@ -107,7 +115,7 @@ export const getAllSalesOrders = async (
           { association: 'deliveryItems', include: [{ association: 'delivery' }] },
           {
             association: "inventoryProduct",
-            attributes: ["id", 'landedUnitCost'],
+            attributes: ["id", "landedUnitCost", "assetValue", "isSlabType"],
             include: [
               {
                 association: "slab",
@@ -189,12 +197,11 @@ export const getAllSalesOrdersOnlyWithPackagingList = async (page: number, limit
       },
       {
         association: "salesOrderProducts",
-        attributes: ["id", "unitPrice", "stage"],
         include: [
           { association: 'deliveryItems', include: [{ association: 'delivery' }] },
           {
             association: "inventoryProduct",
-            attributes: ["id"],
+            attributes: ["id", "landedUnitCost", "assetValue", "isSlabType"],
             include: [
               {
                 association: "slab",
@@ -288,12 +295,11 @@ export const getAllSalesOrdersOnlyWithLoadingOrder = async (page: number, limit:
       },
       {
         association: "salesOrderProducts",
-        attributes: ["id", "unitPrice", "stage"],
         include: [
           { association: 'deliveryItems', include: [{ association: 'delivery' }] },
           {
             association: "inventoryProduct",
-            attributes: ["id"],
+            attributes: ["id", "landedUnitCost", "assetValue", "isSlabType"],
             include: [
               {
                 association: "slab",
@@ -405,7 +411,8 @@ export const getSalesOrderById = async (id: number) => {
           }
         ]
       },
-      { association: "createdBy", include: ["user"] },
+      { association: "createdBy", attributes: { exclude: ["password"] }, include: ["user"] },
+      { association: "salesOrderInvoices" },
       { association: "shippingAddress" },
       { association: "notes" },
       { association: "soLocation" },
@@ -456,7 +463,10 @@ export const getSalesOrderById = async (id: number) => {
         association: 'loadingOrders',
         attributes: ['id', 'code', 'plDate', 'stage', 'createdById'],
         include: [
-          { association: 'createdBy', include: ['user'] },
+          { association: 'createdBy', attributes: { exclude: ['password'] }, include: ['user'] },
+          {
+            association: 'tradeServices',
+          },
           {
             association: 'loadingOrders',
             attributes: ['id', 'code'],
@@ -502,7 +512,10 @@ export const getSalesOrderById = async (id: number) => {
         association: 'actualLoadingOrders',
         attributes: ['id', 'code', 'createdAt', 'createdById'],
         include: [
-          { association: 'createdBy', include: ['user'] },
+          { association: 'createdBy', attributes: { exclude: ['password'] }, include: ['user'] },
+          {
+            association: 'tradeServices',
+          },
           {
             association: 'salesOrderProducts',
             include: [
@@ -701,7 +714,10 @@ export const getSalesOrderByIdForCreateLO = async (id: number) => {
         association: 'loadingOrders',
         attributes: ['id', 'code', 'plDate', 'stage', 'createdById'],
         include: [
-          { association: 'createdBy', include: ['user'] },
+          { association: 'createdBy', attributes: { exclude: ['password'] }, include: ['user'] },
+          {
+            association: 'tradeServices',
+          },
           {
             association: 'loadingOrders',
             attributes: ['id', 'code'],

@@ -30,7 +30,7 @@ import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
 import * as opportunityRepository from "../repositories/opportunity.repository";
 import { withAuditEvent } from "./audit.service";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
-import { assertNotPastDate } from "../utils/date.util";
+import { assertNotPastDate, normalizeDateString } from "../utils/date.util";
 
 export const createSalesOrder = async (data: any, externalTransaction?: any) => {
   assertNotPastDate(data.expDeliveryDate, "Expected Delivery Date");
@@ -222,9 +222,14 @@ export const getSalesOrderSummary = async (id: number) => {
   const calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(salesOrder.salesOrderProducts, salesOrder.discountPercentage, salesOrder?.tax?.value || salesOrder.salesOrderProducts[0]?.taxPercentage || 0);
   const totalAdvancedDeposit = _.sumBy(salesOrder.advancedDeposits, (e: any) => Number(e.amount));
 
-  const totalItems = salesOrder.salesOrderProducts?.length || 0;
-  const totalSlabs = salesOrder.salesOrderProducts?.filter((p: any) => p.inventoryProduct?.slabId).length || 0;
-  const totalSqft = salesOrder.salesOrderProducts?.reduce((acc: number, p: any) => {
+  const activeProducts = (salesOrder.salesOrderProducts || []).filter(
+    (p: any) => p.stage !== SALE_ORDER_PRODUCT_STAGES.CANCELED
+  );
+  const totalItems = activeProducts.length;
+  const totalSlabs = activeProducts.filter(
+    (p: any) => Boolean(p.isSlabType || p.inventoryProduct?.isSlabType || p.inventoryProduct?.slab)
+  ).length;
+  const totalSqft = activeProducts.reduce((acc: number, p: any) => {
     if (p.inventoryProduct?.slab) {
       return acc + ((p.inventoryProduct.slab.receivingLength * p.inventoryProduct.slab.receivingWidth) / 144);
     }
@@ -234,10 +239,23 @@ export const getSalesOrderSummary = async (id: number) => {
   const numPickLists = salesOrder.loadingOrders?.length || 0;
   const numLoadingOrders = salesOrder.actualLoadingOrders?.length || 0;
 
+  const invoicedAmount = sumDecimal(
+    (salesOrder.salesOrderInvoices || []).map((inv: any) => Number(inv.finalAmount) || 0)
+  );
+
+  // Strip password defensively if present
+  const safeCreatedBy = salesOrder.createdBy
+    ? (() => {
+        const { password: _pw, ...rest } = salesOrder.createdBy;
+        return rest;
+      })()
+    : null;
+
   return {
     customer: salesOrder.customer,
     financials: calculations,
     advancedDeposit: totalAdvancedDeposit,
+    invoicedAmount,
     quantities: {
       totalItems,
       totalSlabs,
@@ -248,7 +266,7 @@ export const getSalesOrderSummary = async (id: number) => {
       loadingOrders: numLoadingOrders
     },
     salesRep: salesOrder.salesRep,
-    createdBy: salesOrder.createdBy,
+    createdBy: safeCreatedBy,
     status: salesOrder.status,
     soNumber: salesOrder.soNumber,
     clientSoNumber: salesOrder.clientSoNumber
@@ -263,10 +281,19 @@ export const getSalesOrderById = async (id: number) => {
   // Calculations for sales order products.
   salesOrder.calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(salesOrder.salesOrderProducts, salesOrder.discountPercentage, salesOrder?.tax?.value || salesOrder.salesOrderProducts[0]?.taxPercentage || 0);
 
-  // Calculations for PackagingList
+  salesOrder.totalInvoicedAmount = sumDecimal(
+    (salesOrder.salesOrderInvoices || []).map((inv: any) => Number(inv.finalAmount) || 0)
+  );
+
+  // Calculations for LoadingOrders (actualLoadingOrders)
   if (salesOrder.actualLoadingOrders) {
     salesOrder.actualLoadingOrders = salesOrder.actualLoadingOrders.map((lo: any) => {
       lo.calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(lo.salesOrderProducts, salesOrder.discountPercentage, salesOrder?.tax?.value || lo.salesOrderProducts[0]?.taxPercentage || 0);
+      const loServiceTotal = sumDecimal((lo.tradeServices || []).map((ts: any) => Number(ts.total) || 0));
+      const loServiceTax = sumDecimal((lo.tradeServices || []).map((ts: any) => Number(ts.taxAmount) || 0));
+      lo.serviceTotal = loServiceTotal;
+      lo.serviceTax = loServiceTax;
+      lo.finalTotalWithServices = sumDecimal([lo.calculations.final.total, loServiceTotal, loServiceTax]);
       lo.products = packagingListService.getNestedSalesOrderProductAccordingToIdAndUnitPrice(lo.salesOrderProducts, salesOrder.discountPercentage);
       delete lo.salesOrderProducts;
       return lo;
@@ -275,6 +302,11 @@ export const getSalesOrderById = async (id: number) => {
 
   salesOrder.loadingOrders = salesOrder.loadingOrders.map((packagingList: any) => {
     packagingList.calculations = salesOrderProductRepository.getTotalsOfSalesOrderProducts(packagingList.salesOrderProducts, salesOrder.discountPercentage, salesOrder?.tax?.value || packagingList.salesOrderProducts[0]?.taxPercentage || 0);
+    const plServiceTotal = sumDecimal((packagingList.tradeServices || []).map((ts: any) => Number(ts.total) || 0));
+    const plServiceTax = sumDecimal((packagingList.tradeServices || []).map((ts: any) => Number(ts.taxAmount) || 0));
+    packagingList.serviceTotal = plServiceTotal;
+    packagingList.serviceTax = plServiceTax;
+    packagingList.finalTotalWithServices = sumDecimal([packagingList.calculations.packagingList.total, plServiceTotal, plServiceTax]);
     packagingList.allProductsInLO = packagingList.salesOrderProducts?.length > 0 && packagingList.salesOrderProducts.every((p: any) => p.loadingOrderId !== null);
     packagingList.totalProducts = packagingList.salesOrderProducts?.length || 0;
     packagingList.assignedProducts = packagingList.salesOrderProducts?.filter((p: any) => p.loadingOrderId !== null).length || 0;
@@ -585,7 +617,12 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
     });
     const loIds = los.map((lo: any) => lo.id);
 
-    const tradeServiceConditions: any[] = [];
+    const tradeServiceConditions: any[] = [
+      {
+        referenceType: TRADE_SERVICE_REFERENCE_TYPES.SALES_ORDER,
+        referenceId: id,
+      },
+    ];
     if (plIds.length > 0) {
       tradeServiceConditions.push({
         referenceType: TRADE_SERVICE_REFERENCE_TYPES.PACKAGING_LIST,
@@ -624,11 +661,10 @@ export const updateSalesOrderTax = async (id: number, taxId: number, clientId: n
       },
       transaction
     );
-
-    // Fetch and return the updated sales order with associations
-    const updatedSalesOrder = await getSalesOrderById(id);
-    return updatedSalesOrder;
   });
+
+  // Fetch and return the updated sales order after transaction commits
+  return await getSalesOrderById(id);
 };
 
 export const updateSalesOrderDiscount = async (
@@ -713,7 +749,7 @@ export const publishSalesOrder = async (
   clientId: number,
   _accountId?: number
 ) => {
-  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PUBLISH, async ({ transaction }) => {
+  await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_PUBLISH, async ({ transaction }) => {
     const salesOrder: any = await scoped(models.SalesOrder).findOne({
       where: { id, clientId },
       transaction,
@@ -758,9 +794,9 @@ export const publishSalesOrder = async (
       },
       transaction
     );
-
-    return await getSalesOrderById(id);
   });
+
+  return await getSalesOrderById(id);
 };
 
 export const updateSalesOrder = async (
@@ -778,7 +814,7 @@ export const updateSalesOrder = async (
   },
   clientId: number
 ) => {
-  return await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_UPDATE, async ({ transaction }) => {
+  await withAuditEvent(AUDIT_EVENTS.SALES_ORDER_UPDATE, async ({ transaction }) => {
     const salesOrder: any = await scoped(models.SalesOrder).findOne({
       where: { id, clientId },
       transaction,
@@ -794,12 +830,19 @@ export const updateSalesOrder = async (
 
     const updateFields: any = {};
     if (data.deliveryType !== undefined) updateFields.deliveryType = data.deliveryType;
-    if (data.shippingAddressId !== undefined) updateFields.shippingAddressId = data.shippingAddressId;
+    if (data.shippingAddressId !== undefined && data.shippingAddressId !== null) {
+      updateFields.shippingAddressId = data.shippingAddressId;
+    }
     if (data.customerPo !== undefined) updateFields.customerPo = data.customerPo;
-    if (data.customerPoDate !== undefined) updateFields.customerPoDate = data.customerPoDate;
+    if (data.customerPoDate !== undefined) {
+      updateFields.customerPoDate = data.customerPoDate ? (normalizeDateString(data.customerPoDate) || data.customerPoDate) : null;
+    }
     if (data.expDeliveryDate !== undefined) {
-      assertNotPastDate(data.expDeliveryDate, "Expected Delivery Date");
-      updateFields.expDeliveryDate = data.expDeliveryDate;
+      const normalizedExpDate = data.expDeliveryDate
+        ? (normalizeDateString(data.expDeliveryDate) || data.expDeliveryDate)
+        : null;
+      assertNotPastDate(normalizedExpDate, "Expected Delivery Date");
+      updateFields.expDeliveryDate = normalizedExpDate;
     }
     if (data.paymentTermId !== undefined) updateFields.paymentTermId = data.paymentTermId;
     if (data.deliveryNotes !== undefined) updateFields.deliveryNotes = data.deliveryNotes;
@@ -848,9 +891,9 @@ export const updateSalesOrder = async (
       },
       transaction
     );
-
-    return await getSalesOrderById(id);
   });
+
+  return await getSalesOrderById(id);
 };
 
 export const cancelSalesOrder = async (id: number, clientId: number) => {

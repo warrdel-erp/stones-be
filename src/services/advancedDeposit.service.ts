@@ -221,7 +221,7 @@ export const getAdvancedDepositById = async (id: number) => {
                 association: 'salesOrder',
                 attributes: ['id', 'clientSoNumber', 'clientId'],
                 include: [
-                    { association: 'createdBy' }
+                    { association: 'createdBy', attributes: { exclude: ['password'] } }
                 ]
             },
             {

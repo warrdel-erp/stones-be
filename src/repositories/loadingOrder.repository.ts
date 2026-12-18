@@ -3,9 +3,9 @@ import * as models from "../models";
 import { scoped } from "../utils/scoped";
 import { PACKAGING_LIST_STAGES } from "../constants/tableTypes";
 import { getPreviewSequenceNumber } from "../services/sequence.service";
-import { SEQUENCE_MODEL } from "../constants/sequenceTypes";
-import { previewDocumentCode } from "../services/documentNumbering.service";
-import { DOCUMENT_NUMBERING_TYPE } from "../models/documentNumberingConfig.model";
+import { GLOBAL_SCOPE_KEY, SEQUENCE_MODEL } from "../constants/sequenceTypes";
+import { getOrInitConfig, previewDocumentCode } from "../services/documentNumbering.service";
+import { DOCUMENT_NUMBERING_TYPE, SEQUENCE_RESET_FREQUENCY } from "../models/documentNumberingConfig.model";
 
 // Create new LO
 export const createLoadingOrder = async (data: any, transaction?: Transaction) => {
@@ -177,6 +177,9 @@ export const getAllLoadingOrders = async (page: number = 1, limit: number = 20, 
         attributes: ["id", "invoiceCode"],
       },
       {
+        association: "tradeServices",
+      },
+      {
         association: "salesOrderProducts",
         required: false,
         include: [
@@ -256,7 +259,7 @@ export const getLoadingOrderById = async (id: number) => {
         {
           association: "salesOrder",
           include: [
-            { association: "createdBy", include: ["user"] },
+            { association: "createdBy", attributes: { exclude: ["password"] }, include: ["user"] },
             {
               association: "customer",
               attributes: ["id", "name", "salesTaxId", "salesTax"],
@@ -376,9 +379,17 @@ export const updateLoadingOrder = async (id: number, data: any, transaction?: Tr
 
 // Get latest LO number
 export const getPlNumber = async (clientId: number, salesOrderId?: number) => {
+  const currentYear = new Date().getFullYear();
+  const config = await getOrInitConfig(clientId, DOCUMENT_NUMBERING_TYPE.LOADING_ORDER);
+  const scopeKey =
+    config.sequenceReset === SEQUENCE_RESET_FREQUENCY.YEARLY
+      ? String(currentYear)
+      : GLOBAL_SCOPE_KEY;
+
   const clientLoNumber = await getPreviewSequenceNumber({
     clientId,
     modelName: SEQUENCE_MODEL.LOADING_ORDER,
+    scopeKey,
   });
 
   const code = await previewDocumentCode({

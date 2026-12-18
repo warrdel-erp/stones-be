@@ -24,6 +24,8 @@ export type SoInvoice = {
   discountPercentage?: number;
   discountAmount?: number;
   termsAndConditions?: string;
+  deliveryNotes?: string | null;
+  internalNotes?: string | null;
 };
 
 const SalesOrderInvoice = sequelize.define(
@@ -126,6 +128,14 @@ const SalesOrderInvoice = sequelize.define(
       defaultValue: 0,
     },
     termsAndConditions: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    deliveryNotes: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    internalNotes: {
       type: DataTypes.TEXT,
       allowNull: true,
     },

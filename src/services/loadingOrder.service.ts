@@ -86,7 +86,12 @@ export const createLoadingOrder = async (data: any) => {
     }
 
     let loadingOrder: any = await loadingOrderRepository.createLoadingOrder(
-      { ...data, salesOrderId: data.salesOrderId },
+      {
+        ...data,
+        salesOrderId: data.salesOrderId,
+        deliveryNotes: data.deliveryNotes ?? null,
+        internalNotes: data.internalNotes ?? data.internalNote ?? null,
+      },
       transaction
     );
     loadingOrder = loadingOrder.get({ plain: true });
@@ -237,7 +242,17 @@ export const getAllLoadingOrders = async (page: number = 1, limit: number = 20, 
       (totalItems > 0 && products.every((p: any) => p.stage === SALE_ORDER_PRODUCT_STAGES.INVOICED))
     );
 
-    lo.amounts = calcs.loadingOrder.total > 0 ? calcs.loadingOrder : calcs.final;
+    const baseAmounts = calcs.loadingOrder.total > 0 ? calcs.loadingOrder : calcs.final;
+    const serviceTotal = decimal.decimalSum((lo.tradeServices || []).map((e: any) => Number(e.total) || 0));
+    const serviceTax = decimal.decimalSum((lo.tradeServices || []).map((e: any) => Number(e.taxAmount) || 0));
+    lo.serviceTotal = serviceTotal;
+    lo.serviceTax = serviceTax;
+    lo.amounts = {
+      ...baseAmounts,
+      serviceCharges: serviceTotal,
+      serviceTax,
+      totalWithServices: decimal.decimalSum([baseAmounts.total, serviceTotal, serviceTax]),
+    };
     lo.quantities = calcs.quantities;
     lo.isInvoiced = isInvoiced;
     lo.invoice = invoice;
@@ -420,7 +435,12 @@ export const invoiceLoadingOrder = async (id: number, clientId: number, location
       throw new AppError(`Loading order does not exist with given id: ${id}`, 400);
     }
 
-    if (loadingOrder.invoiced) {
+    const existingLoInvoice = await scoped(models.SalesOrderInvoice).findOne({
+      where: { loadingOrderId: Number(id) },
+      attributes: ["id"],
+      transaction,
+    });
+    if (existingLoInvoice) {
       throw new AppError("Cannot invoice Loading Order as it is already invoiced.", 400);
     }
 
@@ -464,6 +484,8 @@ export const invoiceLoadingOrder = async (id: number, clientId: number, location
         discountPercentage: actualSalesOrder.discountPercentage,
         discountAmount: invoiceAmountObj.discountAmount,
         termsAndConditions: termsRecord.details,
+        deliveryNotes: loadingOrder.deliveryNotes || loadingOrder.packagingList?.deliveryNotes || null,
+        internalNotes: loadingOrder.internalNotes || null,
       },
       transaction
     );
@@ -759,18 +781,25 @@ export const getInvoicePreview = async (loadingOrderId: number) => {
     throw new AppError(`Loading Order not found with id: ${loadingOrderId}`, 400);
   }
 
-  if (loadingOrder.stage === PACKAGING_LIST_STAGES.INVOICED) {
+  const existingPreviewInvoice = await scoped(models.SalesOrderInvoice).findOne({
+    where: { loadingOrderId: Number(loadingOrderId) },
+    attributes: ["id"],
+  });
+  if (existingPreviewInvoice) {
     throw new AppError('Loading Order is already invoiced.', 400);
   }
 
   const invoiceAmountObj = loadingOrder.calculations.loadingOrder;
   let serviceTotals = 0;
+  let serviceTax = 0;
   if (loadingOrder.tradeServices?.length) {
     serviceTotals = decimal.decimalSum(loadingOrder.tradeServices.map((e: any) => e.total));
+    serviceTax = decimal.decimalSum(loadingOrder.tradeServices.map((e: any) => e.taxAmount || 0));
   }
 
   const actualSalesOrder = loadingOrder.packagingList?.salesOrder || loadingOrder.salesOrder;
-  const invoiceTotal = decimal.decimalAdd(invoiceAmountObj.total, serviceTotals);
+  const totalTax = decimal.decimalAdd(invoiceAmountObj.tax, serviceTax);
+  const invoiceTotal = decimal.decimalSum([invoiceAmountObj.total, serviceTotals, serviceTax]);
 
   const salesOrderId = actualSalesOrder.id;
   const deposits: any[] = await scoped(models.AdvancedDeposit).findAll({
@@ -833,9 +862,10 @@ export const getInvoicePreview = async (loadingOrderId: number) => {
   return {
     invoiceSummary: {
       subTotal: invoiceAmountObj.subTotal,
-      taxable: invoiceAmountObj.taxable,
-      tax: invoiceAmountObj.tax,
+      taxable: decimal.decimalAdd(invoiceAmountObj.taxable, serviceTotals),
+      tax: totalTax,
       serviceCharges: serviceTotals,
+      serviceTax,
       total: invoiceTotal,
     },
     depositPreviews,

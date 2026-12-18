@@ -118,6 +118,10 @@ export const getAllInvoicesList = async (
       {
         model: models.SalesOrderProduct,
         as: "salesOrderProducts",
+        include: [
+          { association: "packagingList", attributes: ["id", "code"] },
+          { association: "loadingOrder", attributes: ["id", "code"] },
+        ],
       },
       {
         model: models.SalesOrder,
@@ -152,6 +156,10 @@ export const getAllInvoices = async (filter: WhereOptions, transaction?: Transac
       {
         model: models.LoadingOrder,
         as: "loadingOrder",
+      },
+      {
+        model: models.SalesOrder,
+        as: "salesOrder",
       },
       {
         association: 'advancedDepositSettlements',

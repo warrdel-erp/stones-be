@@ -138,6 +138,38 @@ export const getAllSoInvoiceList = async (clientId: number, filter: any, page: n
       invoice.totalGenericProducts = relevantProducts.length - invoice.totalSlabs;
       invoice.finalAmount = finalAmount;
 
+      // Compute dynamic due date from base date + payment terms
+      const baseDateRaw = invoice.packagingList?.plDate || invoice.createdAt;
+      if (baseDateRaw) {
+        const computedDueDate = new Date(baseDateRaw);
+        const paymentTermId = invoice.packagingList?.paymentTermId || invoice.salesOrder?.paymentTermId;
+        if (paymentTermId) {
+          const term = PAYMENT_TERMS.find((t) => Number(t.id) === Number(paymentTermId));
+          if (term && term.value !== "COD") {
+            const days = parseInt(term.value, 10);
+            if (!isNaN(days)) {
+              computedDueDate.setDate(computedDueDate.getDate() + days);
+            }
+          }
+        }
+        invoice.dueDate = computedDueDate.toISOString();
+      } else {
+        invoice.dueDate = null;
+      }
+
+      // Compute source codes (LO / PL) for display in Billing & Invoices lists
+      const sourceLoCodes = new Set<string>();
+      const sourcePlCodes = new Set<string>();
+      if (invoice.loadingOrder?.code) sourceLoCodes.add(invoice.loadingOrder.code);
+      if (invoice.packagingList?.code) sourcePlCodes.add(invoice.packagingList.code);
+      for (const p of relevantProducts) {
+        if (p.loadingOrder?.code) sourceLoCodes.add(p.loadingOrder.code);
+        if (p.packagingList?.code) sourcePlCodes.add(p.packagingList.code);
+      }
+      invoice.sourceCodes = sourceLoCodes.size > 0
+        ? Array.from(sourceLoCodes)
+        : Array.from(sourcePlCodes);
+
       const settlementBreakdown = await paymentBillRepository.getInvoiceSettlementBreakdown(
         invoice.id,
         finalAmount
@@ -208,14 +240,22 @@ export const getOverdueInvoices = async (clientId: number, customerId?: number) 
   for (const invoice of invoices) {
     const plainInvoice = invoice.get({ plain: true });
 
-    // Dynamic Due Date Calculation: Lo Date + payment terms
-    const dueDate = new Date(plainInvoice.packagingList.plDate);
-    const paymentTermId = plainInvoice.packagingList.paymentTermId || plainInvoice.packagingList.salesOrder?.paymentTermId;
+    // Dynamic Due Date Calculation: PL Date (or Invoice Created Date) + payment terms
+    const baseDate = plainInvoice.packagingList?.plDate || plainInvoice.createdAt;
+    if (!baseDate) continue;
+    const dueDate = new Date(baseDate);
+    const paymentTermId =
+      plainInvoice.packagingList?.paymentTermId ||
+      plainInvoice.packagingList?.salesOrder?.paymentTermId ||
+      plainInvoice.salesOrder?.paymentTermId;
 
     if (paymentTermId) {
-      const term = PAYMENT_TERMS.find(t => t.id === paymentTermId);
+      const term = PAYMENT_TERMS.find(t => Number(t.id) === Number(paymentTermId));
       if (term && term.value !== "COD") {
-        dueDate.setDate(dueDate.getDate() + parseInt(term.value));
+        const days = parseInt(term.value, 10);
+        if (!isNaN(days)) {
+          dueDate.setDate(dueDate.getDate() + days);
+        }
       }
     }
 
@@ -649,8 +689,8 @@ export const createSalesOrderInvoice = async (
         locationId: finalLocationId,
         customerId: salesOrder.customerId,
         salesOrderId: salesOrder.id,
-        loadingOrderId: affectedLoIds.size === 1 && affectedPlIds.size === 0 ? Array.from(affectedLoIds)[0] : undefined,
-        packagingListId: affectedPlIds.size === 1 && affectedLoIds.size === 0 ? Array.from(affectedPlIds)[0] : undefined,
+        loadingOrderId: affectedLoIds.size === 1 ? Array.from(affectedLoIds)[0] : undefined,
+        packagingListId: affectedPlIds.size === 1 ? Array.from(affectedPlIds)[0] : undefined,
         amount: invoiceAmountObj.subTotal - (invoiceAmountObj.inlineDiscountAmount || 0),
         taxableAmount: totalTaxable,
         taxValue: totalTax,
@@ -658,6 +698,8 @@ export const createSalesOrderInvoice = async (
         discountPercentage: effectiveDiscount,
         discountAmount: invoiceAmountObj.discountAmount,
         termsAndConditions: termsRecord.details,
+        deliveryNotes: data.deliveryNotes ?? null,
+        internalNotes: data.internalNotes ?? data.internalNote ?? null,
       },
       transaction
     );

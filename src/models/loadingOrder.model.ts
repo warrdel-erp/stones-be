@@ -34,6 +34,14 @@ const LoadingOrder = sequelize.define(
       defaultValue: "active",
       allowNull: false,
     },
+    deliveryNotes: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    internalNotes: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
     createdById: {
       type: DataTypes.INTEGER,
       allowNull: true,

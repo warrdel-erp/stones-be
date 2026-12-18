@@ -5,9 +5,9 @@ import { RETURN_STATUS } from "../models/return.model";
 import { scoped } from "../utils/scoped";
 import { sequelize } from "../config/database";
 import { getPreviewSequenceNumber } from "../services/sequence.service";
-import { SEQUENCE_MODEL } from "../constants/sequenceTypes";
-import { previewDocumentCode } from "../services/documentNumbering.service";
-import { DOCUMENT_NUMBERING_TYPE } from "../models/documentNumberingConfig.model";
+import { GLOBAL_SCOPE_KEY, SEQUENCE_MODEL } from "../constants/sequenceTypes";
+import { getOrInitConfig, previewDocumentCode } from "../services/documentNumbering.service";
+import { DOCUMENT_NUMBERING_TYPE, SEQUENCE_RESET_FREQUENCY } from "../models/documentNumberingConfig.model";
 
 // Create new LO
 export const createPackagingList = async (data: any, transaction?: Transaction) => {
@@ -140,6 +140,7 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
       },
       { model: models.LoadingOrder, as: "loadingOrders", attributes: ["id", "code", "status"] },
       { association: "salesOrderInvoice", attributes: ["id", "invoiceCode"] },
+      { association: "tradeServices" },
       {
         association: "salesOrderProducts",
         include: [
@@ -235,7 +236,7 @@ export const getPackagingListById = async (id: number) => {
       {
         association: "salesOrder",
         include: [
-          { association: "createdBy", include: ["user"] },
+          { association: "createdBy", attributes: { exclude: ["password"] }, include: ["user"] },
           {
             association: "customer",
             include: [
@@ -627,9 +628,17 @@ export const cancelNonCanceledPackagingListsBySalesOrderId = async (
 
 // Get latest PL number
 export const getPlNumber = async (clientId: number, salesOrderId?: number) => {
+  const currentYear = new Date().getFullYear();
+  const config = await getOrInitConfig(clientId, DOCUMENT_NUMBERING_TYPE.PACKAGING_LIST);
+  const scopeKey =
+    config.sequenceReset === SEQUENCE_RESET_FREQUENCY.YEARLY
+      ? String(currentYear)
+      : GLOBAL_SCOPE_KEY;
+
   const clientPlNumber = await getPreviewSequenceNumber({
     clientId,
     modelName: SEQUENCE_MODEL.PACKAGING_LIST,
+    scopeKey,
   });
 
   const code = await previewDocumentCode({
