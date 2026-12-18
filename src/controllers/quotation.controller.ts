@@ -65,6 +65,7 @@ export const createSalesOrderFromQuotation = catchAsync(async (req: AuthRequest,
   const { id: opportunityId, quoteId } = req.params;
   const clientId = Number(req.user?.clientId);
   const accountId = Number(req.user?.accountId);
+  const defaultLocationId = req.user?.defaultLocationId ? Number(req.user.defaultLocationId) : undefined;
   const { shippingAddressId } = req.body;
 
   const salesOrder = await quotationService.createSalesOrderFromQuotation(
@@ -72,7 +73,8 @@ export const createSalesOrderFromQuotation = catchAsync(async (req: AuthRequest,
     Number(quoteId),
     clientId,
     accountId,
-    shippingAddressId ? Number(shippingAddressId) : undefined
+    shippingAddressId ? Number(shippingAddressId) : undefined,
+    defaultLocationId
   );
   SuccessResponse(res, 201, "Sales Order created successfully", salesOrder);
 });

@@ -1,4 +1,5 @@
 import * as salesOrderProductRepository from "../repositories/salesOrderProduct.repository";
+import * as salesOrderRequirementRepository from "../repositories/salesOrderRequirement.repository";
 import * as slabRepository from "../repositories/slab.repository";
 import * as salesOrderRepository from '../repositories/salesOrder.repository'
 import * as soProductSwapHistoryRepository from "../repositories/soProductSwapHistory.repository";
@@ -17,9 +18,33 @@ import { AUDIT_EVENTS } from "../constants/auditEvents";
 // Create multiple SalesOrderProduct entries
 export const createSalesOrderProducts = async (products: any[], salesOrderId: number, transaction?: Transaction) => {
   const executeCreate = async (tx: Transaction) => {
-    const createdProducts = [];
+    const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, tx);
+    if (!salesOrder) {
+      throw new AppError("Sales Order not found", 404);
+    }
+
+    const taxPercentage = SALES_TAX.find((e) => e.id == salesOrder?.taxId)?.value || 0;
+    const soDiscountPercentage = Number(salesOrder?.discountPercentage) || 0;
+
+    // 1. Validate products and collect inventory product metadata
+    const preparedItems: Array<{
+      product: any;
+      inventoryProduct: any;
+      receivingAreaSqFt: number | null;
+    }> = [];
+    const seenInventoryProductIds = new Set<number>();
+
     for (const product of products) {
+      const invId = Number(product.inventoryProductId);
+      if (seenInventoryProductIds.has(invId)) {
+        throw new AppError(`Duplicate inventory product ID: ${invId}`, 400);
+      }
+      seenInventoryProductIds.add(invId);
+
       const inventoryProduct: any = await inventoryProductRepository.findInventoryProductById(product.inventoryProductId, tx);
+      if (!inventoryProduct) {
+        throw new AppError(`Inventory product ID: ${product.inventoryProductId} not found`, 404);
+      }
 
       // Validate unitPrice is greater than 0
       const priceNum = Number(product.unitPrice);
@@ -30,7 +55,6 @@ export const createSalesOrderProducts = async (products: any[], salesOrderId: nu
       // can't add to SO if it is in hold (check inventoryProduct hold)
       const hold = await holdRepository.findHoldByInventoryProductId(product.inventoryProductId, tx);
       if (hold) {
-        const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, tx);
         if (!salesOrder?.holdId || salesOrder.holdId !== hold.holdId) {
           const itemCode = inventoryProduct?.combinedNumber || `ID: ${product.inventoryProductId}`;
           throw new AppError(`Inventory product ${itemCode} is on hold`, 400);
@@ -51,17 +75,73 @@ export const createSalesOrderProducts = async (products: any[], salesOrderId: nu
         }
       }
 
-      const salesOrder: any = await salesOrderRepository.getSimpleSalesOrder(salesOrderId, tx);
+      preparedItems.push({ product, inventoryProduct, receivingAreaSqFt });
+    }
 
-      // Create new sales order product entry
+    // 2. Group items without an existing requirementLineId by (productId, unitPrice, lineDiscountPercentage)
+    //    and create SalesOrderRequirementLine records so products appear in the SO requirements view
+    const requirementGroups = new Map<string, typeof preparedItems>();
+    for (const item of preparedItems) {
+      if (item.product.requirementLineId) continue;
+
+      const productId = item.inventoryProduct.productId;
+      if (!productId) continue;
+
+      const unitPriceKey = Number(item.product.unitPrice).toFixed(2);
+      const lineDiscountKey = Number(item.product.lineDiscountPercentage || 0).toFixed(2);
+      const groupKey = `${productId}:${unitPriceKey}:${lineDiscountKey}`;
+      const group = requirementGroups.get(groupKey);
+      if (group) {
+        group.push(item);
+      } else {
+        requirementGroups.set(groupKey, [item]);
+      }
+    }
+
+    const requirementLineIdByItem = new Map<(typeof preparedItems)[number], number>();
+    for (const groupItems of requirementGroups.values()) {
+      const first = groupItems[0];
+      const count = groupItems.length;
+
+      const reqLine: any = await salesOrderRequirementRepository.createRequirementLine(
+        {
+          clientId: salesOrder.clientId,
+          salesOrderId,
+          productId: first.inventoryProduct.productId,
+          unitType: "slabs",
+          requiredCount: count,
+          allocatedCount: count,
+          unitPrice: Number(first.product.unitPrice),
+          lineDiscountPercentage: Number(first.product.lineDiscountPercentage || 0),
+          status: "COMPLETE",
+          locationId: salesOrder.locationId,
+        },
+        tx
+      );
+
+      for (const item of groupItems) {
+        requirementLineIdByItem.set(item, reqLine.id);
+      }
+    }
+
+    // 3. Create SalesOrderProduct entries linked to their requirement line and mark inventory ALLOCATED
+    const createdProducts = [];
+    for (const item of preparedItems) {
+      const { product, inventoryProduct, receivingAreaSqFt } = item;
+      const requirementLineId = product.requirementLineId ?? requirementLineIdByItem.get(item) ?? null;
+
       const newProduct = await salesOrderProductRepository.createSalesOrderProduct(
         {
           ...product,
           salesOrderId,
+          requirementLineId,
           isSlabType: inventoryProduct.isSlabType,
-          taxPercentage: SALES_TAX.find((e) => e.id == salesOrder?.taxId)?.value || 0,
-          soDiscountPercentage: Number(salesOrder?.discountPercentage) || 0,
+          taxPercentage,
+          lineDiscountPercentage: Number(product.lineDiscountPercentage || 0),
+          soDiscountPercentage,
           receivingAreaSqFt,
+          clientId: salesOrder.clientId,
+          locationId: salesOrder.locationId,
         },
         tx
       );

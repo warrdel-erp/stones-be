@@ -439,7 +439,8 @@ export const createSalesOrderFromQuotation = async (
   quotationId: number,
   clientId: number,
   accountId: number,
-  passedShippingAddressId?: number
+  passedShippingAddressId?: number,
+  defaultLocationId?: number
 ) => {
   return await withAuditEvent(AUDIT_EVENTS.QUOTATION_CONVERT_TO_SALES_ORDER, async ({ transaction }) => {
     const quote: any = await quotationRepository.getQuotationById(quotationId, clientId);
@@ -469,14 +470,14 @@ export const createSalesOrderFromQuotation = async (
       throw new AppError("Customer has no shipping address. Please select or create a shipping address.", 400);
     }
 
-    const locationId = opportunity.locationId || 1; // Default to 1 if not set
-
     const hold: any = await holdRepository.getHoldByOpportunityId(opportunityId, clientId, transaction);
+    const locationId = opportunity.locationId || hold?.locationId || defaultLocationId || 1;
     
     // Prepare Sales Order payload
     const salesOrderData = {
       clientId,
       accountId,
+      createdById: accountId,
       customerId: opportunity.customerId,
       quotationId,
       locationId,
