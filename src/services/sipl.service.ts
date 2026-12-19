@@ -24,6 +24,8 @@ import _ from "lodash";
 import * as decimal from "../helper/decimal";
 import { withAuditEvent } from "../utils/auditContext";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { scoped } from "../utils/scoped";
+import { SubmitSiplReceivingInfoInput } from "../validators";
 import { assertNotPastDate } from "../utils/date.util";
 import {
   decimalAdd,
@@ -429,9 +431,18 @@ export const getAllSIPLs = async (
   clientId: number,
   supplierId?: number,
   inventoryReceived?: boolean,
-  search?: string
+  search?: string,
+  receivingInfoSubmitted?: boolean
 ) => {
-  let { rows, count }: any = await siplRepository.getAllSIPLs(page, limit, clientId, supplierId, inventoryReceived, search);
+  let { rows, count }: any = await siplRepository.getAllSIPLs(
+    page,
+    limit,
+    clientId,
+    supplierId,
+    inventoryReceived,
+    search,
+    receivingInfoSubmitted
+  );
 
   rows = await Promise.all(rows.map(async (sipl: any) => {
     sipl = sipl.get({ plain: true });
@@ -509,6 +520,21 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
     0
   );
 
+  // Cost basis quantity falls back to packaging area when receiving dimensions are not yet entered.
+  const totalCostBasisQuantity = siplData.siplProducts.reduce(
+    (sum: number, siplProduct: any) => {
+      let productBasisQty: number;
+      if (siplProduct.requestedPurchaseProduct?.product?.isSlabType) {
+        const receivedArea = sumDecimal(siplProduct.slabs, "receivedSqrFt");
+        productBasisQty = receivedArea > 0 ? receivedArea : sumDecimal(siplProduct.slabs, "packagedSqrFt");
+      } else {
+        productBasisQty = siplProduct.genericProducts?.length || 0;
+      }
+      return decimal.decimalAdd(sum, productBasisQty);
+    },
+    0
+  );
+
   // Fetch credit notes
   const creditNotes = await models.CreditDebitNote.findAll({
     where: {
@@ -526,8 +552,8 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
   const totalAmountBeforeNotes = sumDecimal([totalProductsAmount, totalTradeServicesAmount, totalBillsCharges]);
   const totalAmount = Number(decimal.decimalAdd(decimal.decimalSubtract(totalAmountBeforeNotes, totalCreditNotesAmount), totalDebitNotesAmount));
 
-  // Unit freight (D / B) is based on total received quantity across the SIPL.
-  const unitBillPrice = totalReceivingQuantity > 0 ? decimalDivide(totalBillsCharges, totalReceivingQuantity) : 0;
+  // Unit freight (D / B) is based on total received quantity (or packaging fallback if receiving dimensions aren't filled yet).
+  const unitBillPrice = totalCostBasisQuantity > 0 ? decimalDivide(totalBillsCharges, totalCostBasisQuantity) : 0;
   const unitServicePrice = totalQuantity > 0 ? decimalDivide(totalTradeServicesAmount, totalQuantity) : 0;
   const netNoteEffect = decimal.decimalSubtract(totalCreditNotesAmount, totalDebitNotesAmount);
   const unitCreditNotePrice = totalQuantity > 0 ? decimalDivide(netNoteEffect, totalQuantity) : 0;
@@ -548,33 +574,36 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
       totalPackagingAreaPerProduct = siplProduct.genericProducts.length;
     }
 
+    // Effective quantity for cost calculations: use received qty when entered, else fall back to packaging area.
+    const costBasisQty = totalReceivedQuantity > 0 ? totalReceivedQuantity : totalPackagingAreaPerProduct;
+
     // Total SIPL price as per product.
     const totalSIPLProductPrice = siplProduct.quantity * siplProduct.unitPrice;
     const totalPackagingPrice = totalPackagingAreaPerProduct * siplProduct.unitPrice;
 
     const unitCost = siplProduct.unitPrice;
 
-    // Net unit cost (C = A / B): total billed product cost divided by received quantity.
+    // Net unit cost (C = A / B): total billed product cost divided by received quantity (or packaging fallback).
     const netUnitCost =
-      totalReceivedQuantity > 0
-        ? decimalDivide(totalSIPLProductPrice, totalReceivedQuantity)
+      costBasisQty > 0
+        ? decimalDivide(totalSIPLProductPrice, costBasisQty)
         : 0;
 
-    // Allocated freight for this product based on its share of received quantity (D_i = D * B_i / B_total).
+    // Allocated freight for this product based on its share of effective quantity (D_i = D * B_i / B_total).
     const totalFreight =
-      totalReceivingQuantity > 0 && totalReceivedQuantity > 0
-        ? decimalDivide(decimalMultiply(totalBillsCharges, totalReceivedQuantity), totalReceivingQuantity)
+      totalCostBasisQuantity > 0 && costBasisQty > 0
+        ? decimalDivide(decimalMultiply(totalBillsCharges, costBasisQty), totalCostBasisQuantity)
         : 0;
 
     // Unit freight (E = D / B) for this product.
-    const unitFreight = totalReceivedQuantity > 0 ? unitBillPrice : 0;
+    const unitFreight = costBasisQty > 0 ? unitBillPrice : 0;
 
     // Total landed unit cost (F = C + E), adjusted by any trade services and credit/debit notes.
     let landedUnitCost =
-      totalReceivedQuantity > 0
+      costBasisQty > 0
         ? decimal.decimalSum([Number(netUnitCost), Number(unitFreight), Number(unitServicePrice)])
         : 0;
-    if (totalReceivedQuantity > 0) {
+    if (costBasisQty > 0) {
       landedUnitCost = Number(decimal.decimalSubtract(landedUnitCost, Number(unitCreditNotePrice)));
     }
 
@@ -789,5 +818,155 @@ export const cancelSIPLService = async (siplId: number, locationId: number, clie
   }
   return await withAuditEvent(AUDIT_EVENTS.SIPL_CANCEL, async ({ transaction: tx }) => {
     return await execute(tx);
+  });
+};
+
+// One-time submission of receiving info (receivingLength, receivingWidth) and optional bin for an SIPL
+export const submitSiplReceivingInfo = async (
+  siplId: number,
+  payload: SubmitSiplReceivingInfoInput
+) => {
+  return await withAuditEvent(AUDIT_EVENTS.SIPL_SUBMIT_RECEIVING_INFO, async ({ transaction }) => {
+    const sipl: any = await siplRepository.findSIPLByIdScoped(siplId, transaction, true);
+    if (!sipl) {
+      throw new AppError("SIPL not found.", 404);
+    }
+
+    if (sipl.status === SIPL_STATUS.CANCELED) {
+      throw new AppError("Cannot add receiving info. The SIPL has been canceled.", 400);
+    }
+
+    if (sipl.receivingInfoSubmitted) {
+      throw new AppError("Receiving info has already been submitted for this SIPL and can only be added once.", 400);
+    }
+
+    const existingSlabs: any[] = await scoped(models.Slab).findAll({
+      where: { siplId },
+      attributes: ["id", "inventoryProductId"],
+      transaction,
+    });
+
+    const existingGenericProducts: any[] = await scoped(models.GenericProduct).findAll({
+      where: { siplId },
+      attributes: ["id", "inventoryProductId"],
+      transaction,
+    });
+
+    if (existingSlabs.length === 0 && existingGenericProducts.length === 0) {
+      throw new AppError("No inventory products found for this SIPL. Add packaging info first.", 400);
+    }
+
+    const existingSlabMap = new Map<number, any>(
+      existingSlabs.map((s: any) => [Number(s.id), s.get({ plain: true })])
+    );
+    const existingGenericMap = new Map<number, any>(
+      existingGenericProducts.map((g: any) => [Number(g.id), g.get({ plain: true })])
+    );
+
+    const submittedSlabs = payload.slabs || [];
+    const submittedGenerics = payload.genericProducts || [];
+
+    // Ensure every submitted slab belongs to this SIPL and no duplicates
+    const seenSlabIds = new Set<number>();
+    for (const s of submittedSlabs) {
+      if (!existingSlabMap.has(s.id)) {
+        throw new AppError(`Slab ID ${s.id} does not belong to this SIPL.`, 400);
+      }
+      if (seenSlabIds.has(s.id)) {
+        throw new AppError(`Duplicate slab ID ${s.id} in request.`, 400);
+      }
+      seenSlabIds.add(s.id);
+    }
+
+    // Ensure every slab in the SIPL has receiving dimensions supplied
+    if (seenSlabIds.size !== existingSlabMap.size) {
+      const missingIds = Array.from(existingSlabMap.keys()).filter((id) => !seenSlabIds.has(id));
+      throw new AppError(
+        `Receiving dimensions are required for all slabs in this SIPL. Missing ${missingIds.length} slab(s).`,
+        400
+      );
+    }
+
+    // Ensure every submitted generic product belongs to this SIPL
+    const seenGenericIds = new Set<number>();
+    for (const g of submittedGenerics) {
+      if (!existingGenericMap.has(g.id)) {
+        throw new AppError(`Generic product ID ${g.id} does not belong to this SIPL.`, 400);
+      }
+      if (seenGenericIds.has(g.id)) {
+        throw new AppError(`Duplicate generic product ID ${g.id} in request.`, 400);
+      }
+      seenGenericIds.add(g.id);
+    }
+
+    // Validate all non-null binIds exist within tenant/location scope
+    const uniqueBinIds = Array.from(
+      new Set(
+        [
+          ...submittedSlabs.map((s) => s.binId),
+          ...submittedGenerics.map((g) => g.binId),
+        ].filter((binId): binId is number => typeof binId === "number" && binId > 0)
+      )
+    );
+
+    if (uniqueBinIds.length > 0) {
+      const validBins: any[] = await scoped(models.Bin).findAll({
+        where: { id: { [Op.in]: uniqueBinIds } },
+        attributes: ["id"],
+        transaction,
+      });
+      if (validBins.length !== uniqueBinIds.length) {
+        throw new AppError("One or more selected bins are invalid or not available in this location.", 400);
+      }
+    }
+
+    // Update slabs receivingLength & receivingWidth and optional binId
+    for (const s of submittedSlabs) {
+      await slabRepository.updateSlabById(
+        s.id,
+        {
+          receivingLength: s.receivingLength,
+          receivingWidth: s.receivingWidth,
+        },
+        transaction
+      );
+
+      const existingSlab = existingSlabMap.get(s.id);
+      if (s.binId !== undefined && existingSlab?.inventoryProductId) {
+        await scoped(models.InventoryProduct).update(
+          { binId: s.binId ?? null },
+          {
+            where: { id: existingSlab.inventoryProductId },
+            transaction,
+            individualHooks: true,
+          }
+        );
+      }
+    }
+
+    // Update optional binId for generic products
+    for (const g of submittedGenerics) {
+      const existingGeneric = existingGenericMap.get(g.id);
+      if (g.binId !== undefined && existingGeneric?.inventoryProductId) {
+        await scoped(models.InventoryProduct).update(
+          { binId: g.binId ?? null },
+          {
+            where: { id: existingGeneric.inventoryProductId },
+            transaction,
+            individualHooks: true,
+          }
+        );
+      }
+    }
+
+    // Permanently mark SIPL receiving info as submitted so it can only be added once
+    await siplRepository.updateSIPL(siplId, { receivingInfoSubmitted: true }, transaction);
+
+    return {
+      siplId,
+      updatedSlabsCount: submittedSlabs.length,
+      updatedGenericProductsCount: submittedGenerics.length,
+      receivingInfoSubmitted: true,
+    };
   });
 };

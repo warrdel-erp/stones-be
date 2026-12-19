@@ -1390,3 +1390,4 @@ question--
 16. error in role creation
 17. SO from quotation is not showing it's products.
 18. remove type from service category because we've only sales type now.
+19. remove Refresh button from all pages.

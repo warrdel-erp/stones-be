@@ -115,6 +115,11 @@ const SIPL = sequelize.define(
       type: DataTypes.BOOLEAN,
       defaultValue: false,
     },
+    receivingInfoSubmitted: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
     receivedDate: {
       type: DataTypes.DATEONLY,
       allowNull: true,

@@ -7,6 +7,8 @@ import {
   confirmTempExtractedItemsController,
 } from "../controllers/aiExtraction.controller";
 import { authenticateUser } from "../middleware/authMiddleware";
+import { validateRequest } from "../middleware/validationMiddleware";
+import { submitSiplReceivingInfoSchema } from "../validators";
 
 const router = Router();
 
@@ -16,6 +18,14 @@ router.get("/:siplId/temp-items", authenticateUser, getTempExtractedItemsControl
 router.put("/temp-items/:tempId", authenticateUser, updateTempExtractedItemsController);
 router.post("/:siplId/confirm-temp-items", authenticateUser, confirmTempExtractedItemsController);
 
+
+// Submit one-time receiving info (receiving dimensions & optional bin) for an SIPL
+router.put(
+  "/:id/receiving-info",
+  authenticateUser,
+  validateRequest(submitSiplReceivingInfoSchema),
+  siplController.submitReceivingInfoController
+);
 
 // Receive all slabs in an SIPL in inventory.
 router.put("/:id/receiveInventory", authenticateUser, siplController.receiveInventoryController);

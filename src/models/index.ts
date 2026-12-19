@@ -87,6 +87,8 @@ import SalesOrderRequirementLine from "./salesOrderRequirementLine.model";
 import Event from "./event.model";
 import EventLog from "./eventLog.model";
 import PasswordResetToken from "./passwordResetToken.model";
+import StockTransfer from "./stockTransfer.model";
+import StockTransferItem from "./stockTransferItem.model";
 
 // Event & EventLog associations
 Event.hasMany(EventLog, { foreignKey: "eventId", as: "logs" });
@@ -1182,6 +1184,52 @@ ModelSequence.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 Client.hasMany(DocumentNumberingConfig, { foreignKey: "clientId", as: "documentNumberingConfigs" });
 DocumentNumberingConfig.belongsTo(Client, { foreignKey: "clientId", as: "client" });
 
+// StockTransfer & StockTransferItem associations
+Client.hasMany(StockTransfer, { foreignKey: "clientId", as: "stockTransfers" });
+StockTransfer.belongsTo(Client, { foreignKey: "clientId", as: "client" });
+
+Location.hasMany(StockTransfer, { foreignKey: "fromLocationId", as: "outgoingStockTransfers" });
+StockTransfer.belongsTo(Location, { foreignKey: "fromLocationId", as: "fromLocation" });
+
+Location.hasMany(StockTransfer, { foreignKey: "toLocationId", as: "incomingStockTransfers" });
+StockTransfer.belongsTo(Location, { foreignKey: "toLocationId", as: "toLocation" });
+
+Account.hasMany(StockTransfer, { foreignKey: "createdById", as: "createdStockTransfers" });
+StockTransfer.belongsTo(Account, { foreignKey: "createdById", as: "createdBy" });
+
+Account.hasMany(StockTransfer, { foreignKey: "submittedById", as: "submittedStockTransfers" });
+StockTransfer.belongsTo(Account, { foreignKey: "submittedById", as: "submittedBy" });
+
+Account.hasMany(StockTransfer, { foreignKey: "confirmedById", as: "confirmedStockTransfers" });
+StockTransfer.belongsTo(Account, { foreignKey: "confirmedById", as: "confirmedBy" });
+
+Account.hasMany(StockTransfer, { foreignKey: "cancelledById", as: "cancelledStockTransfers" });
+StockTransfer.belongsTo(Account, { foreignKey: "cancelledById", as: "cancelledBy" });
+
+StockTransfer.hasMany(StockTransferItem, { foreignKey: "stockTransferId", as: "items" });
+StockTransferItem.belongsTo(StockTransfer, { foreignKey: "stockTransferId", as: "stockTransfer" });
+
+Client.hasMany(StockTransferItem, { foreignKey: "clientId", as: "stockTransferItems" });
+StockTransferItem.belongsTo(Client, { foreignKey: "clientId", as: "client" });
+
+InventoryProduct.hasMany(StockTransferItem, { foreignKey: "inventoryProductId", as: "transferHistory" });
+StockTransferItem.belongsTo(InventoryProduct, { foreignKey: "inventoryProductId", as: "inventoryProduct" });
+
+Product.hasMany(StockTransferItem, { foreignKey: "productId", as: "stockTransferItems" });
+StockTransferItem.belongsTo(Product, { foreignKey: "productId", as: "product" });
+
+Location.hasMany(StockTransferItem, { foreignKey: "fromLocationId", as: "outgoingTransferItems" });
+StockTransferItem.belongsTo(Location, { foreignKey: "fromLocationId", as: "fromLocation" });
+
+Location.hasMany(StockTransferItem, { foreignKey: "toLocationId", as: "incomingTransferItems" });
+StockTransferItem.belongsTo(Location, { foreignKey: "toLocationId", as: "toLocation" });
+
+Bin.hasMany(StockTransferItem, { foreignKey: "fromBinId", as: "outgoingTransferItems" });
+StockTransferItem.belongsTo(Bin, { foreignKey: "fromBinId", as: "fromBin" });
+
+Bin.hasMany(StockTransferItem, { foreignKey: "toBinId", as: "incomingTransferItems" });
+StockTransferItem.belongsTo(Bin, { foreignKey: "toBinId", as: "toBin" });
+
 export {
   DeliveryAddress,
   DeliveryItem,
@@ -1271,4 +1319,6 @@ export {
   Event,
   EventLog,
   PasswordResetToken,
+  StockTransfer,
+  StockTransferItem,
 };

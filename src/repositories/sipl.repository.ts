@@ -38,10 +38,11 @@ export const findSIPLByIdSimple = async (id: number) => {
 };
 
 // Get SIPL by ID with tenant scoping
-export const findSIPLByIdScoped = async (id: number, transaction?: Transaction) => {
+export const findSIPLByIdScoped = async (id: number, transaction?: Transaction, lock = false) => {
   return await scoped(models.SIPL).findOne({
     where: { id },
     transaction,
+    ...(lock && transaction ? { lock: transaction.LOCK.UPDATE } : {}),
   });
 };
 
@@ -242,13 +243,17 @@ export const getAllSIPLs = async (
   clientId: number,
   supplierId?: number,
   inventoryReceived?: boolean,
-  search?: string
+  search?: string,
+  receivingInfoSubmitted?: boolean
 ) => {
   const offset = (Number(page) - 1) * Number(limit);
 
   const where: any = { clientId };
   if (inventoryReceived !== undefined) {
     where.inventoryReceived = inventoryReceived;
+  }
+  if (receivingInfoSubmitted !== undefined) {
+    where.receivingInfoSubmitted = receivingInfoSubmitted;
   }
   if (search) {
     where[Op.or] = [

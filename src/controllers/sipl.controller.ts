@@ -10,6 +10,19 @@ import { sequelize } from "../config/database";
 import { withAuditEvent } from "../utils/auditContext";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
 
+// Controller to handle one-time receiving info submission (receiving dimensions & optional bin) for an SIPL.
+export const submitReceivingInfoController = catchAsync(async (req: AuthRequest, res: Response) => {
+  const { id } = req.params;
+
+  if (!id || isNaN(Number(id))) {
+    throw new AppError("Valid SIPL ID is required.", 400);
+  }
+
+  const result = await siplService.submitSiplReceivingInfo(Number(id), req.body);
+
+  SuccessResponse(res, 200, "Receiving info submitted successfully.", result);
+});
+
 // Controller to handle receiving inventory (updating slabs to IN_INVENTORY).
 export const receiveInventoryController = catchAsync(async (req: AuthRequest, res: Response) => {
   const { id } = req.params; // Get SIPL ID from request parameters
@@ -260,7 +273,7 @@ export const getSIPLById = catchAsync(async (req: Request, res: Response) => {
 
 // Get all SIPLs
 export const getAllSIPLs = catchAsync(async (req: AuthRequest, res: Response) => {
-  const { page = 1, limit = 10, supplierId, inventoryReceived, search } = req.query;
+  const { page = 1, limit = 10, supplierId, inventoryReceived, receivingInfoSubmitted, search } = req.query;
 
   const clientId = req.user?.clientId
 
@@ -270,7 +283,8 @@ export const getAllSIPLs = catchAsync(async (req: AuthRequest, res: Response) =>
     Number(clientId),
     supplierId ? Number(supplierId) : undefined,
     inventoryReceived !== undefined ? inventoryReceived === "true" : undefined,
-    search ? String(search) : undefined
+    search ? String(search) : undefined,
+    receivingInfoSubmitted !== undefined ? receivingInfoSubmitted === "true" : undefined
   );
   SuccessResponse(res, 200, "SIPLs fetched successfully", sipls.data, {
     page: sipls.page,

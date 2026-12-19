@@ -9,6 +9,7 @@ export * from './cartItem.validator';
 export * from './user.validator';
 export * from './auth.validator';
 export * from './slab.validator';
+export * from './sipl.validator';
 export * from './location.validator';
 export * from './client.validator';
 export * from './inventryProduct.validator';

@@ -453,7 +453,7 @@ export const getOnlyBarcode = async (siplId: number) => {
 export const getSlabsWithInventoryProductBySiplId = async (siplId: number) => {
   return await scoped(models.Slab).findAll({
     where: { siplId },
-    attributes: ['id', 'block', 'lot', 'receivingLength', 'receivingWidth', 'inventoryProductId'],
+    attributes: ['id', 'block', 'lot', 'packageLength', 'packageWidth', 'receivingLength', 'receivingWidth', 'inventoryProductId'],
     include: [
       {
         association: 'inventoryProduct',

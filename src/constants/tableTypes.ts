@@ -266,3 +266,26 @@ export const ACTIVITY_REFERENCE_TYPE = {
   PACKAGING_LIST: "packaging_list",
   LOADING_ORDER: "loading_order",
 } as const;
+
+export const STOCK_TRANSFER_STATUS = {
+  DRAFT: "DRAFT",
+  PENDING: "PENDING",
+  CONFIRMED: "CONFIRMED",
+  CANCELLED: "CANCELLED",
+} as const;
+
+export const STOCK_TRANSFER_ITEM_STATUS = {
+  DRAFT: "DRAFT",
+  PENDING: "PENDING",
+  TRANSFERRED: "TRANSFERRED",
+  CANCELLED: "CANCELLED",
+} as const;
+
+export const STOCK_TRANSFER_REASONS = [
+  "Stock replenishment",
+  "Customer order fulfillment",
+  "Warehouse rebalancing",
+  "Showroom display",
+  "Damage / inspection relocation",
+  "Other",
+] as const;

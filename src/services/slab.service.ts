@@ -48,7 +48,16 @@ export const updateSlab = async (slabId: number, updateData: any) => {
   });
 };
 
-// Bulk update slabs
+// Bulk update slabs (packaging fields only; receiving dimensions & bin are submitted via Warehouse receiving flow)
+const ALLOWED_BULK_PACKAGING_FIELDS = [
+  "block",
+  "lot",
+  "packageLength",
+  "packageWidth",
+  "notes",
+  "slabNumber",
+] as const;
+
 export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string]: any }>) => {
   if (!slabsData || slabsData.length === 0) return 0;
 
@@ -56,51 +65,47 @@ export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string
     let affectedRows = 0;
 
     for (const slabData of slabsData) {
-      const { id, binId, ...updateFields } = slabData;
+      const { id } = slabData;
 
       if (!id) {
         throw new AppError("id is mandatory to all slabs to update.", 400);
       }
 
-      // If binId is provided, update the corresponding inventory product
-      if (binId !== undefined) {
-        const slab: any = await models.Slab.findByPk(id, {
-          attributes: ['inventoryProductId'],
-          transaction
-        });
-        if (!slab) {
-          throw new AppError(`Slab with id ${id} not found`, 404);
-        }
+      const slab: any = await scoped(models.Slab).findOne({
+        where: { id },
+        attributes: ["id", "siplId"],
+        transaction,
+      });
 
-        if (!slab.inventoryProductId) {
-          throw new AppError(`Slab with id ${id} does not have an associated inventory product`, 400);
-        }
-        const inventryProductData: any = await models.InventoryProduct.findByPk(slab.inventoryProductId, { attributes: ['siplId'], transaction });
+      if (!slab) {
+        throw new AppError(`Slab with id ${id} not found`, 404);
+      }
 
-        const sipl: any = await models.SIPL.findByPk(inventryProductData.dataValues.siplId, {
-          attributes: ['inventoryReceived', 'status'],
-          transaction
+      if (slab.siplId) {
+        const sipl: any = await scoped(models.SIPL).findOne({
+          where: { id: slab.siplId },
+          attributes: ["inventoryReceived", "status"],
+          transaction,
         });
 
         if (isSIPLLocked(sipl)) {
-          throw new AppError(`Slab with this ${id} Slab is already received or canceled.`, 400);
+          throw new AppError(`Slab with id ${id} cannot be updated because the SIPL is already received or canceled.`, 400);
         }
-        // Update the inventory product's binId
-        const [updatedInventoryProduct] = await scoped(models.InventoryProduct).update(
-          { binId },
-          {
-            where: { id: slab.inventoryProductId },
-            transaction,
-            individualHooks: true
-          }
-        );
-        affectedRows += updatedInventoryProduct;
       }
 
-      // Update slab fields (excluding binId)
-      const [updatedCount] = await slabRepository.updateSlabById(id, updateFields, transaction);
+      const packagingUpdates: Record<string, any> = {};
+      for (const field of ALLOWED_BULK_PACKAGING_FIELDS) {
+        if (slabData[field] !== undefined) {
+          packagingUpdates[field] = slabData[field];
+        }
+      }
 
-      affectedRows += (updatedCount);
+      if (Object.keys(packagingUpdates).length === 0) {
+        continue;
+      }
+
+      const [updatedCount] = await slabRepository.updateSlabById(id, packagingUpdates, transaction);
+      affectedRows += updatedCount;
     }
 
     return affectedRows;
@@ -108,9 +113,11 @@ export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string
 };
 
 /**
- * Check if all slabs in a SIPL are fully filled
- * A slab is fully filled if it has: block, bundle, receivingLength, receivingWidth, and binId in its inventory product
- * If no slabs are present and only generic products exist, it is considered as success
+ * Check if all slabs in a SIPL are fully filled for receiving inventory
+ * A slab is ready if it has: block, bundle (lot), packageLength > 0, and packageWidth > 0.
+ * Receiving dimensions (receivingLength/receivingWidth) and bin are optional at reception time
+ * and can be submitted separately via the Warehouse Receive Inventory flow.
+ * If no slabs are present and only generic products exist, it is considered as success.
  */
 export const checkSiplSlabsFullyFilled = async (siplId: number) => {
   // Fetch slabs with inventory products from repository
@@ -147,22 +154,19 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
     };
   }
 
-  // Process slabs and check if they are fully filled
+  // Process slabs and check if packaging fields are filled
   let filledCount = 0;
   const unfilledSlabIds: number[] = [];
 
   slabs.forEach((slab: any) => {
     const slabData = slab.get({ plain: true });
-    const inventoryProduct = slabData.inventoryProduct;
 
-    // Check if all required fields are filled
-    const isFilled =
-      slabData.block !== null && slabData.block !== undefined &&
-      slabData.lot !== null && slabData.lot !== undefined &&
-      slabData.receivingLength !== null && slabData.receivingLength !== undefined &&
-      slabData.receivingWidth !== null && slabData.receivingWidth !== undefined
-      // && inventoryProduct?.binId !== null && inventoryProduct?.binId !== undefined
-      ;
+    const hasBlock = slabData.block !== null && slabData.block !== undefined && String(slabData.block).trim().length > 0;
+    const hasLot = slabData.lot !== null && slabData.lot !== undefined && String(slabData.lot).trim().length > 0;
+    const hasPackageLength = Number(slabData.packageLength) > 0;
+    const hasPackageWidth = Number(slabData.packageWidth) > 0;
+
+    const isFilled = hasBlock && hasLot && hasPackageLength && hasPackageWidth;
 
     if (isFilled) {
       filledCount++;
@@ -180,7 +184,7 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
     unfilledSlabIds,
     message: filledCount === slabs.length
       ? 'All slabs are fully filled'
-      : `${slabs.length - filledCount} slab(s) are not fully filled`
+      : `${slabs.length - filledCount} slab(s) are missing packaging details (Block, Bundle, or Packaging Length/Width)`
   };
 };
 

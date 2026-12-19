@@ -253,9 +253,9 @@ export const confirmAndCreateSiplInventory = async (
             lot: item.lot || "",
             packageLength: Number(item.packageLength) || 0,
             packageWidth: Number(item.packageWidth) || 0,
-            receivingLength: Number(item.receivingLength) || Number(item.packageLength) || 0,
-            receivingWidth: Number(item.receivingWidth) || Number(item.packageWidth) || 0,
-            binId: item.binId || null,
+            receivingLength: null,
+            receivingWidth: null,
+            binId: null,
             clientId,
             locationId,
           }, transaction);
@@ -263,13 +263,12 @@ export const confirmAndCreateSiplInventory = async (
         }
       } else {
         const totalQty = group.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
-        const firstItem = group[0];
         await handleCreateGenericProduct({
           siplId: Number(siplId),
           siplProductId: spId,
           productId,
           quantity: totalQty,
-          binId: firstItem?.binId || null,
+          binId: null,
           clientId,
           locationId,
         }, transaction);
