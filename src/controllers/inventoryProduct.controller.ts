@@ -102,11 +102,15 @@ export const getAllocatedInventoryProductDetails = catchAsync(async (req: AuthRe
 });
 
 export const getInventoryProducts = catchAsync(async (req: AuthRequest, res: Response) => {
-    const filter = req.query;
+    const filter = req.query as Record<string, string>;
 
-    const locationId = req.user?.defaultLocationId
+    const requestedLocationId = filter.locationId ? Number(filter.locationId) : undefined;
+    const locationId =
+        req.user?.locationScope === "company" && requestedLocationId
+            ? requestedLocationId
+            : req.user?.defaultLocationId;
 
-    const data = await inventoryProductService.getInventoryProducts(filter as Record<string, string>, Number(locationId));
+    const data = await inventoryProductService.getInventoryProducts(filter, Number(locationId));
 
     return SuccessResponse(res, 200, "Inventory products fetched successfully", data);
 });

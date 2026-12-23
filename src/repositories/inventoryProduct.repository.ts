@@ -4,7 +4,11 @@ import * as models from "../models";
 import { Op } from "sequelize";
 import { INVENTORY_ITEM_STATUS } from "../constants";
 import { getExcludedInventoryStatuses, InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
-import { SALE_ORDER_PRODUCT_STAGES, SALES_ORDER_STATUS } from "../constants/tableTypes";
+import {
+  SALE_ORDER_PRODUCT_STAGES,
+  SALES_ORDER_STATUS,
+  STOCK_TRANSFER_ITEM_STATUS,
+} from "../constants/tableTypes";
 import { scoped } from "../utils/scoped";
 import { AuthRequest } from "../middleware/authMiddleware";
 import { decimalSum, decimalDivide } from "../helper/decimal";
@@ -704,9 +708,13 @@ export const updateInventoryProductStatusById = async (
   );
 };
 
-export const getInventoryProducts = (filter: Record<string, string>, locationId?: number) => {
+export const getInventoryProducts = async (filter: Record<string, string>, locationId?: number) => {
   const {
     isHold,
+    excludeHold,
+    excludePendingTransfer,
+    includeUnassignedBin,
+    locationId: _queryLocationId,
     minSellingPrice, maxSellingPrice,
     minPackagingWidth, maxPackagingWidth,
     minPackagingLength, maxPackagingLength,
@@ -726,11 +734,28 @@ export const getInventoryProducts = (filter: Record<string, string>, locationId?
     },
   };
 
+  if (locationId) {
+    where.locationId = locationId;
+  }
+
   if (effectiveSellingPriceWhere) {
     Object.assign(where, effectiveSellingPriceWhere);
   }
 
-  return scoped(models.InventoryProduct).findAll({
+  if (excludePendingTransfer === "true") {
+    const pendingItems: any[] = await scoped(models.StockTransferItem).findAll({
+      where: { status: STOCK_TRANSFER_ITEM_STATUS.PENDING },
+      attributes: ["inventoryProductId"],
+    });
+    const pendingIds = pendingItems.map((i: any) => i.inventoryProductId);
+    if (pendingIds.length > 0) {
+      where.id = { [Op.notIn]: pendingIds };
+    }
+  }
+
+  const allowUnassigned = includeUnassignedBin === "true";
+
+  const rows: any[] = await scoped(models.InventoryProduct).findAll({
     where,
     include: [
       {
@@ -753,12 +778,13 @@ export const getInventoryProducts = (filter: Record<string, string>, locationId?
       {
         association: 'bin',
         attributes: ['id', 'name'],
+        required: false,
         include: [
           {
             association: "warehouse",
             attributes: ['id', 'locationId'],
             where: { ...(locationId ? { locationId } : {}) },
-            required: true,
+            required: !allowUnassigned,
             include: [
               {
                 association: 'location',
@@ -770,7 +796,13 @@ export const getInventoryProducts = (filter: Record<string, string>, locationId?
         ]
       }
     ]
-  })
+  });
+
+  if (excludeHold === "true") {
+    return rows.filter((row: any) => !row.holdItems || row.holdItems.length === 0);
+  }
+
+  return rows;
 }
 
 export const getInventoryProductsPaginated = async (filter: Record<string, any>, locationId?: number, limit: number = 10, offset: number = 0) => {

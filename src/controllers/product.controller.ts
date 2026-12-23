@@ -42,7 +42,7 @@ export const getProducts = catchAsync(async (req: Request, res: Response) => {
 });
 
 // Get all products
-export const getProductsWithCompactData = catchAsync(async (req: Request, res: Response) => {
+export const getProductsWithCompactData = catchAsync(async (req: AuthRequest, res: Response) => {
   const { page = 1, limit = 100, search, onlyWithSlabs, ...filter } = req.query as any;
 
   if (filter.isSlabType === 'true') {
@@ -51,6 +51,14 @@ export const getProductsWithCompactData = catchAsync(async (req: Request, res: R
 
   if (filter.isSlabType === 'false') {
     filter.isSlabType = false;
+  }
+
+  if (filter.locationId) {
+    if (req.user?.locationScope === 'company') {
+      filter.locationId = Number(filter.locationId);
+    } else {
+      filter.locationId = req.user?.defaultLocationId;
+    }
   }
 
   const result = await productService.fetchAllProductsWithCompactData(

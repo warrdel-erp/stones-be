@@ -415,15 +415,20 @@ export const getAllProductsWithCompactData = async (
   const whereClause = search ? { name: { [Op.like]: `%${search}%` } } : {};
 
   const productScoped = scoped(models.Product);
+  const { locationId, ...productFilter } = filter || {};
 
   // If onlyWithSlabs is true, we need to handle it differently
   if (onlyWithSlabs) {
+    const inventoryWhere: any = { status: INVENTORY_ITEM_STATUS.IN_INVENTORY };
+    if (locationId) {
+      inventoryWhere.locationId = Number(locationId);
+    }
 
     // Now get the full product details with these IDs
     const { rows: products, count: total }: any = await productScoped.findAndCountAll({
       where: {
         ...whereClause,
-        ...filter,
+        ...productFilter,
       },
       include: [
         {
@@ -439,8 +444,8 @@ export const getAllProductsWithCompactData = async (
         },
         {
           association: 'inventoryProducts',
-          where: { status: INVENTORY_ITEM_STATUS.IN_INVENTORY },
-          attributes: ['id', 'status', 'isSlabType'],
+          where: inventoryWhere,
+          attributes: ['id', 'status', 'isSlabType', 'locationId'],
           include: [
             {
               association: 'holdItems',
@@ -471,7 +476,7 @@ export const getAllProductsWithCompactData = async (
   } else {
     // Original query for when onlyWithSlabs is false
     const { rows: products, count: total }: any = await productScoped.findAndCountAll({
-      where: { ...whereClause, ...filter },
+      where: { ...whereClause, ...productFilter },
       include: [
         {
           association: "subCategory",

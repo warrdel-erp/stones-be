@@ -79,6 +79,7 @@ import opportunityRoutes from "./routes/opportunity.routes";
 import salesOrderRequirementRoutes from "./routes/salesOrderRequirement.routes";
 import documentNumberingRoutes from "./routes/documentNumbering.routes";
 import logsRoutes from "./routes/logs.routes";
+import stockTransferRoutes from "./routes/stockTransfer.routes";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -161,6 +162,7 @@ app.use("/api/fileUpload", fileUploadRoutes);
 app.use("/api/opportunity", opportunityRoutes);
 app.use("/api/reports", reportRoute);
 app.use("/api/document-numbering", documentNumberingRoutes);
+app.use("/api/stockTransfer", stockTransferRoutes);
 // Driver
 app.use("/api/driver/delivery", driverDeliveryRoutes);
 
