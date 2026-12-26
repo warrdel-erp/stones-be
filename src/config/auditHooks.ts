@@ -3,8 +3,8 @@ import { auditContext } from "../utils/auditContext";
 import { buildAuditUpdateDiff, sanitizeAuditData } from "../utils/auditDiff";
 import { EVENT_ACTION } from "../constants/auditEvents";
 
-const EXCLUDED_MODELS = new Set(["Event", "EventLog"]);
-const EXCLUDED_TABLES = new Set(["events", "event_logs"]);
+const EXCLUDED_MODELS = new Set(["Event", "EventLog", "UserReadStatus"]);
+const EXCLUDED_TABLES = new Set(["events", "event_logs", "user_read_status"]);
 
 /**
  * Handles recording an event log entry for an audited Sequelize instance lifecycle event.

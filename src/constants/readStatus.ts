@@ -1,0 +1,64 @@
+export const READ_ENTITY_TYPE = {
+  PURCHASE_ORDER: "PurchaseOrder",
+  SIPL: "SIPL",
+  OPPORTUNITY: "Opportunity",
+  SELECTION_SHEET: "SelectionSheet",
+  GUEST_SELECTION: "GuestSelection",
+  HOLD: "Hold",
+  SALES_ORDER: "SalesOrder",
+  SALES_ORDER_INVOICE: "SalesOrderInvoice",
+  PACKAGING_LIST: "PackagingList",
+  LOADING_ORDER: "LoadingOrder",
+  RETURN: "Return",
+  STOCK_TRANSFER: "StockTransfer",
+  PAYMENT: "Payment",
+  PRODUCT: "Product",
+  CUSTOMER: "Customer",
+  VENDOR: "Vendor",
+} as const;
+
+export type ReadEntityType = (typeof READ_ENTITY_TYPE)[keyof typeof READ_ENTITY_TYPE];
+
+export const READ_ENTITY_TYPE_VALUES: [ReadEntityType, ...ReadEntityType[]] = [
+  READ_ENTITY_TYPE.PURCHASE_ORDER,
+  READ_ENTITY_TYPE.SIPL,
+  READ_ENTITY_TYPE.OPPORTUNITY,
+  READ_ENTITY_TYPE.SELECTION_SHEET,
+  READ_ENTITY_TYPE.GUEST_SELECTION,
+  READ_ENTITY_TYPE.HOLD,
+  READ_ENTITY_TYPE.SALES_ORDER,
+  READ_ENTITY_TYPE.SALES_ORDER_INVOICE,
+  READ_ENTITY_TYPE.PACKAGING_LIST,
+  READ_ENTITY_TYPE.LOADING_ORDER,
+  READ_ENTITY_TYPE.RETURN,
+  READ_ENTITY_TYPE.STOCK_TRANSFER,
+  READ_ENTITY_TYPE.PAYMENT,
+  READ_ENTITY_TYPE.PRODUCT,
+  READ_ENTITY_TYPE.CUSTOMER,
+  READ_ENTITY_TYPE.VENDOR,
+];
+
+/**
+ * Maps Sequelize model names (from sequelize.define("<ModelName>", ...))
+ * to canonical ReadEntityType values for automatic creator read-marking.
+ */
+export const TRACKED_MODEL_TO_ENTITY_TYPE: Record<string, ReadEntityType> = {
+  PurchaseOrder: READ_ENTITY_TYPE.PURCHASE_ORDER,
+  SIPL: READ_ENTITY_TYPE.SIPL,
+  Opportunity: READ_ENTITY_TYPE.OPPORTUNITY,
+  SelectionSheet: READ_ENTITY_TYPE.SELECTION_SHEET,
+  GuestSelection: READ_ENTITY_TYPE.GUEST_SELECTION,
+  Hold: READ_ENTITY_TYPE.HOLD,
+  SalesOrder: READ_ENTITY_TYPE.SALES_ORDER,
+  SalesOrderInvoice: READ_ENTITY_TYPE.SALES_ORDER_INVOICE,
+  PackagingList: READ_ENTITY_TYPE.PACKAGING_LIST,
+  LoadingOrder: READ_ENTITY_TYPE.LOADING_ORDER,
+  Return: READ_ENTITY_TYPE.RETURN,
+  StockTransfer: READ_ENTITY_TYPE.STOCK_TRANSFER,
+  Payment: READ_ENTITY_TYPE.PAYMENT,
+  Product: READ_ENTITY_TYPE.PRODUCT,
+  Customer: READ_ENTITY_TYPE.CUSTOMER,
+  Vendor: READ_ENTITY_TYPE.VENDOR,
+};
+
+export const MAX_READ_STATUS_BATCH_SIZE = 500;

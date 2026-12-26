@@ -89,6 +89,7 @@ import EventLog from "./eventLog.model";
 import PasswordResetToken from "./passwordResetToken.model";
 import StockTransfer from "./stockTransfer.model";
 import StockTransferItem from "./stockTransferItem.model";
+import UserReadStatus from "./userReadStatus.model";
 
 // Event & EventLog associations
 Event.hasMany(EventLog, { foreignKey: "eventId", as: "logs" });
@@ -1230,6 +1231,12 @@ StockTransferItem.belongsTo(Bin, { foreignKey: "fromBinId", as: "fromBin" });
 Bin.hasMany(StockTransferItem, { foreignKey: "toBinId", as: "incomingTransferItems" });
 StockTransferItem.belongsTo(Bin, { foreignKey: "toBinId", as: "toBin" });
 
+// UserReadStatus associations
+Account.hasMany(UserReadStatus, { foreignKey: "accountId", as: "readStatuses" });
+UserReadStatus.belongsTo(Account, { foreignKey: "accountId", as: "account" });
+Client.hasMany(UserReadStatus, { foreignKey: "clientId", as: "readStatuses" });
+UserReadStatus.belongsTo(Client, { foreignKey: "clientId", as: "client" });
+
 export {
   DeliveryAddress,
   DeliveryItem,
@@ -1321,4 +1328,5 @@ export {
   PasswordResetToken,
   StockTransfer,
   StockTransferItem,
+  UserReadStatus,
 };

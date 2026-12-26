@@ -1391,3 +1391,4 @@ question--
 17. SO from quotation is not showing it's products.
 18. remove type from service category because we've only sales type now.
 19. remove Refresh button from all pages.
+20. read tracking for each user for each document. (dots on each record for user.)

@@ -893,3 +893,17 @@ Email notification.
 2. there will not be days in front of COD.
 3. pre-receiving worksheet -> show list of product with blank filled data.
 4. change Freight bill -> vendor bill
+5. logo in forgot mail.
+6. show three tabs in bin change page (all, assigned, unassigned).
+7. remove read tracking from transaction.
+8. closed.
+9. give option to select country before phone number.
+10. SO from guest selection
+11. show blue dot with entity code, and show it's code in bold if not red.
+12. show delivery type in SO. on pickup delivery can not be assigned.
+13. give arrow button in packaging size in SIPL.
+14. receiving info is mandatory before receiving SIPL
+15. new conditions on receiving info of SIPL (as in given HTML)
+16. bug in transfer inventory.
+17. inactive locations -> (close all operations for that.) (also transfer (in BE)).
+18. error in create inventory transfer

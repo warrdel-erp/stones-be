@@ -7,6 +7,7 @@ import express, { urlencoded } from "express";
 import { limiter } from "./middleware/rateLimiter";
 import { connectDB, sequelize } from "./config/database";
 import { applyAuditHooks } from "./config/auditHooks";
+import { applyReadStatusHooks } from "./config/readStatusHooks";
 import { errorHandler } from "./middleware/errorHandler";
 import { setupLogging } from "./middleware/morganLogger";
 import httpAuditLogger from "./middleware/httpAuditLogger";
@@ -80,6 +81,7 @@ import salesOrderRequirementRoutes from "./routes/salesOrderRequirement.routes";
 import documentNumberingRoutes from "./routes/documentNumbering.routes";
 import logsRoutes from "./routes/logs.routes";
 import stockTransferRoutes from "./routes/stockTransfer.routes";
+import readStatusRoutes from "./routes/readStatus.routes";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -163,6 +165,7 @@ app.use("/api/opportunity", opportunityRoutes);
 app.use("/api/reports", reportRoute);
 app.use("/api/document-numbering", documentNumberingRoutes);
 app.use("/api/stockTransfer", stockTransferRoutes);
+app.use("/api/readStatus", readStatusRoutes);
 // Driver
 app.use("/api/driver/delivery", driverDeliveryRoutes);
 
@@ -175,9 +178,10 @@ app.use("/api/logs", logsRoutes);
 // Global error handler - must be placed after all routes
 app.use(errorHandler);
 
-// Apply audit hooks here (after all models are imported) to avoid circular dependency:
+// Apply audit & read-status hooks here (after all models are imported) to avoid circular dependency:
 //   database.ts → auditHooks → withAuditEvent → database.ts
 applyAuditHooks(sequelize);
+applyReadStatusHooks(sequelize);
 
 // Start server
 connectDB().then(() => {
