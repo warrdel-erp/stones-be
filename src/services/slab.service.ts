@@ -113,10 +113,11 @@ export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string
 };
 
 /**
- * Check if all slabs in a SIPL are fully filled for receiving inventory
- * A slab is ready if it has: block, bundle (lot), packageLength > 0, and packageWidth > 0.
- * Receiving dimensions (receivingLength/receivingWidth) and bin are optional at reception time
- * and can be submitted separately via the Warehouse Receive Inventory flow.
+ * Check if all slabs in a SIPL are fully filled for receiving inventory.
+ * A slab is ready if it has:
+ * - Packaging details: block, bundle (lot), packageLength > 0, packageWidth > 0
+ * - Receiving details: receivingLength > 0, receivingWidth > 0
+ * Bin assignment remains optional.
  * If no slabs are present and only generic products exist, it is considered as success.
  */
 export const checkSiplSlabsFullyFilled = async (siplId: number) => {
@@ -139,6 +140,8 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
         filledSlabs: 0,
         unfilledSlabs: 0,
         unfilledSlabIds: [],
+        missingPackagingSlabIds: [],
+        missingReceivingSlabIds: [],
         message: 'No slabs found for this SIPL, but generic products are present. Ready for inventory reception.'
       };
     }
@@ -150,13 +153,17 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
       filledSlabs: 0,
       unfilledSlabs: 0,
       unfilledSlabIds: [],
+      missingPackagingSlabIds: [],
+      missingReceivingSlabIds: [],
       message: 'No slabs or generic products found for this SIPL'
     };
   }
 
-  // Process slabs and check if packaging fields are filled
+  // Process slabs and check if both packaging and receiving fields are filled
   let filledCount = 0;
   const unfilledSlabIds: number[] = [];
+  const missingPackagingSlabIds: number[] = [];
+  const missingReceivingSlabIds: number[] = [];
 
   slabs.forEach((slab: any) => {
     const slabData = slab.get({ plain: true });
@@ -165,15 +172,34 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
     const hasLot = slabData.lot !== null && slabData.lot !== undefined && String(slabData.lot).trim().length > 0;
     const hasPackageLength = Number(slabData.packageLength) > 0;
     const hasPackageWidth = Number(slabData.packageWidth) > 0;
+    const hasReceivingLength = Number(slabData.receivingLength) > 0;
+    const hasReceivingWidth = Number(slabData.receivingWidth) > 0;
 
-    const isFilled = hasBlock && hasLot && hasPackageLength && hasPackageWidth;
+    const hasPackagingInfo = hasBlock && hasLot && hasPackageLength && hasPackageWidth;
+    const hasReceivingInfo = hasReceivingLength && hasReceivingWidth;
 
-    if (isFilled) {
+    if (!hasPackagingInfo) {
+      missingPackagingSlabIds.push(slabData.id);
+    }
+    if (!hasReceivingInfo) {
+      missingReceivingSlabIds.push(slabData.id);
+    }
+
+    if (hasPackagingInfo && hasReceivingInfo) {
       filledCount++;
     } else {
       unfilledSlabIds.push(slabData.id);
     }
   });
+
+  let message = 'All slabs are fully filled';
+  if (missingPackagingSlabIds.length > 0 && missingReceivingSlabIds.length > 0) {
+    message = `${unfilledSlabIds.length} slab(s) are missing packaging or receiving details (Block, Bundle, Packaging Length/Width, and Receiving Length/Width)`;
+  } else if (missingPackagingSlabIds.length > 0) {
+    message = `${missingPackagingSlabIds.length} slab(s) are missing packaging details (Block, Bundle, or Packaging Length/Width)`;
+  } else if (missingReceivingSlabIds.length > 0) {
+    message = `${missingReceivingSlabIds.length} slab(s) are missing receiving details (Receiving Length/Width). Please submit receiving info first.`;
+  }
 
   // Return result with statistics
   return {
@@ -182,9 +208,9 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
     filledSlabs: filledCount,
     unfilledSlabs: slabs.length - filledCount,
     unfilledSlabIds,
-    message: filledCount === slabs.length
-      ? 'All slabs are fully filled'
-      : `${slabs.length - filledCount} slab(s) are missing packaging details (Block, Bundle, or Packaging Length/Width)`
+    missingPackagingSlabIds,
+    missingReceivingSlabIds,
+    message,
   };
 };
 

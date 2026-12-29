@@ -66,7 +66,11 @@ export const receiveInventory = async (siplId: number, receivedDate: string, cli
     }
 
     // Update SIPL inventoryReceived status.
-    await siplRepository.updateSIPL(siplId, { inventoryReceived: true, receivedDate }, transaction);
+    await siplRepository.updateSIPL(
+      siplId,
+      { inventoryReceived: true, receivingInfoSubmitted: true, receivedDate },
+      transaction
+    );
     const calculations = await siplService.getSiplCalculations(siplId, transaction);
 
     // Set landed unit cost and FOB cost for each product in inventory products
@@ -200,7 +204,11 @@ export async function handleCreateSlabs(slabData: any, existingTx?: Transaction)
     const sipl: any = await siplRepository.findSIPLByIdSimple(slabData.siplId);
 
     if (!sipl) {
-      throw new Error("SIPL not found.");
+      throw new AppError("SIPL not found.", 404);
+    }
+
+    if (isSIPLLocked(sipl)) {
+      throw new AppError("Cannot add slabs. The SIPL is locked (received or canceled).", 400);
     }
 
     const sellingPrice = (await productRepository.getProductByIdSimple(slabData.productId, transaction))?.singleUnitPrice;
@@ -236,6 +244,11 @@ export async function handleCreateSlabs(slabData: any, existingTx?: Transaction)
 
     const createdSlabs = await slabRepository.createSlabs(slabs, transaction);
 
+    // Newly added slabs do not have receiving dimensions yet, so mark receiving info as pending again
+    if (sipl.receivingInfoSubmitted) {
+      await siplRepository.updateSIPL(slabData.siplId, { receivingInfoSubmitted: false }, transaction);
+    }
+
     return createdSlabs;
   };
 
@@ -257,7 +270,11 @@ export async function handleCreateGenericProduct(data: any, existingTx?: Transac
     const sipl: any = await siplRepository.findSIPLByIdSimple(data.siplId);
 
     if (!sipl) {
-      throw new Error("SIPL not found.");
+      throw new AppError("SIPL not found.", 404);
+    }
+
+    if (isSIPLLocked(sipl)) {
+      throw new AppError("Cannot add generic products. The SIPL is locked (received or canceled).", 400);
     }
 
     const product = await productRepository.getProductByIdSimple(data.productId, transaction);
@@ -821,7 +838,7 @@ export const cancelSIPLService = async (siplId: number, locationId: number, clie
   });
 };
 
-// One-time submission of receiving info (receivingLength, receivingWidth) and optional bin for an SIPL
+// Submit or update receiving info (receivingLength, receivingWidth) and optional bin for an SIPL before inventory is received
 export const submitSiplReceivingInfo = async (
   siplId: number,
   payload: SubmitSiplReceivingInfoInput
@@ -832,12 +849,11 @@ export const submitSiplReceivingInfo = async (
       throw new AppError("SIPL not found.", 404);
     }
 
-    if (sipl.status === SIPL_STATUS.CANCELED) {
-      throw new AppError("Cannot add receiving info. The SIPL has been canceled.", 400);
-    }
-
-    if (sipl.receivingInfoSubmitted) {
-      throw new AppError("Receiving info has already been submitted for this SIPL and can only be added once.", 400);
+    if (isSIPLLocked(sipl)) {
+      throw new AppError(
+        "Cannot update receiving info. The SIPL is locked (inventory already received or canceled).",
+        400
+      );
     }
 
     const existingSlabs: any[] = await scoped(models.Slab).findAll({
@@ -959,7 +975,7 @@ export const submitSiplReceivingInfo = async (
       }
     }
 
-    // Permanently mark SIPL receiving info as submitted so it can only be added once
+    // Mark SIPL receiving info as submitted (can still be updated until inventory is received)
     await siplRepository.updateSIPL(siplId, { receivingInfoSubmitted: true }, transaction);
 
     return {

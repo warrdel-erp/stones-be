@@ -1392,3 +1392,9 @@ question--
 18. remove type from service category because we've only sales type now.
 19. remove Refresh button from all pages.
 20. read tracking for each user for each document. (dots on each record for user.)
+
+---
+
+1. data monitoring on server.
+2. Bit load testing
+3. receiving info is mandatory before receiving SIPL

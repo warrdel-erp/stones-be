@@ -10,7 +10,7 @@ import { sequelize } from "../config/database";
 import { withAuditEvent } from "../utils/auditContext";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
 
-// Controller to handle one-time receiving info submission (receiving dimensions & optional bin) for an SIPL.
+// Controller to submit or update receiving info (receiving dimensions & optional bin) for an SIPL before inventory is received.
 export const submitReceivingInfoController = catchAsync(async (req: AuthRequest, res: Response) => {
   const { id } = req.params;
 

@@ -19,7 +19,7 @@ router.put("/temp-items/:tempId", authenticateUser, updateTempExtractedItemsCont
 router.post("/:siplId/confirm-temp-items", authenticateUser, confirmTempExtractedItemsController);
 
 
-// Submit one-time receiving info (receiving dimensions & optional bin) for an SIPL
+// Submit or update receiving info (receiving dimensions & optional bin) for an SIPL before inventory is received
 router.put(
   "/:id/receiving-info",
   authenticateUser,

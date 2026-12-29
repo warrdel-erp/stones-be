@@ -902,8 +902,7 @@ Email notification.
 11. show blue dot with entity code, and show it's code in bold if not red.
 12. show delivery type in SO. on pickup delivery can not be assigned.
 13. give arrow button in packaging size in SIPL.
-14. receiving info is mandatory before receiving SIPL
-15. new conditions on receiving info of SIPL (as in given HTML)
-16. bug in transfer inventory.
-17. inactive locations -> (close all operations for that.) (also transfer (in BE)).
-18. error in create inventory transfer
+14. new conditions on receiving info of SIPL (as in given HTML)
+15. bug in transfer inventory.
+16. inactive locations -> (close all operations for that.) (also transfer (in BE)).
+17. error in create inventory transfer
