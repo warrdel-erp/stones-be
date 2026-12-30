@@ -1,4 +1,5 @@
 import { Transaction } from "sequelize";
+import { INVENTORY_ITEM_STATUS } from "../constants";
 import { COA_HEADERS, COA_SUB_HEADERS, COA_TYPES, DEFAULT_LEDGER_ACCOUNT_KEYS } from "../constants/coa";
 import {
   JOURNAL_ENTRY_FOR_TYPES,
@@ -256,6 +257,10 @@ export const createJournalEntryForReceiveInventory = async (
     for (let slab of slabs) {
       slab = slab.get ? (slab.get({ plain: true }) as any) : (slab as any);
       const slabAny: any = slab;
+      // Skip parent slabs marked broken during receiving; their child split slabs carry the received inventory value
+      if (slabAny.isBroken || slabAny.inventoryProduct?.status === INVENTORY_ITEM_STATUS.BROKEN) {
+        continue;
+      }
       const amount = slabAny.inventoryProduct?.assetValue || decimal.decimalMultiply(slabAny.packagedSqrFt, productCalc.landedUnitCost);
 
       await journalEntryRepository.create({

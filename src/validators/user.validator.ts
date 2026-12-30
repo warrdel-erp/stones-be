@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalPhoneSchema, requiredPhoneSchema } from './phone.validator';
 
 export const createUserByAccountSchema = z.object({
     username: z.string({
@@ -21,10 +22,7 @@ export const createUserByAccountSchema = z.object({
         invalid_type_error: 'Password must be a string',
     }).min(6, 'Password must be at least 6 characters'),
 
-    phone: z.string({
-        required_error: 'Phone is required',
-        invalid_type_error: 'Phone must be a string',
-    }).min(1, 'Phone cannot be empty'),
+    phone: requiredPhoneSchema('Phone'),
 
     defaultLocationId: z.number({
         invalid_type_error: 'Default Location ID must be a number',
@@ -38,7 +36,7 @@ export const createUserByAccountSchema = z.object({
 export const updateUserSchema = z.object({
     username: z.string().trim().min(1, 'Username cannot be empty').optional(),
     userid: z.string().trim().min(1, 'User ID cannot be empty').optional(),
-    phone: z.string().trim().min(1, 'Phone cannot be empty').optional(),
+    phone: optionalPhoneSchema('Phone'),
     roleId: z.number().int().positive().optional(),
     role: z.string().optional(),
     locationScope: z.enum(['location', 'company']).optional(),

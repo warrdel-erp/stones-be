@@ -6,11 +6,11 @@ import * as models from "../models";
 import { sequelize } from "../config/database";
 import { scoped } from "../utils/scoped";
 
-// Finds all slabs by SIPL ID and updates their status.
+// Finds all active (non-broken) slabs by SIPL ID and updates their status.
 export const updateSlabStatusBySipl = async (siplId: number, transaction: Transaction): Promise<number> => {
   const [updatedCount] = await scoped(Slab).update(
     { status: INVENTORY_ITEM_STATUS.IN_INVENTORY },
-    { where: { siplId, status: INVENTORY_ITEM_STATUS.INITIATE }, individualHooks: true, transaction } // Only update slabs that are initiated
+    { where: { siplId, status: INVENTORY_ITEM_STATUS.INITIATE, isBroken: false }, individualHooks: true, transaction }
   );
 
   return updatedCount;
@@ -36,21 +36,23 @@ export const createSlabs = async (slabData: any, transaction?: Transaction) => {
   return await scoped(models.Slab).bulkCreate(slabData, { transaction, individualHooks: true });
 };
 
-export const getLastSerialNumber = async (purchaseOrderId: number, siplId: number) => {
+export const getLastSerialNumber = async (purchaseOrderId: number, siplId: number, transaction?: Transaction) => {
   const existingSlab: any = await scoped(Slab).findOne({
     where: { siplId: siplId, purchaseOrderId: purchaseOrderId },
     order: [["serialNumber", "DESC"]],
     attributes: ["serialNumber"],
+    transaction,
   });
 
   return existingSlab ? existingSlab.serialNumber : 0;
 };
 
-export const getLastSlabNumber = async (productId: number, siplId: number) => {
+export const getLastSlabNumber = async (productId: number, siplId: number, transaction?: Transaction) => {
   const existingSlab: any = await scoped(Slab).findOne({
     where: { siplId, productId },
     order: [["slabNumber", "DESC"]],
     attributes: ["slabNumber"],
+    transaction,
   });
 
   return existingSlab ? existingSlab.slabNumber : 0;
@@ -453,11 +455,22 @@ export const getOnlyBarcode = async (siplId: number) => {
 export const getSlabsWithInventoryProductBySiplId = async (siplId: number) => {
   return await scoped(models.Slab).findAll({
     where: { siplId },
-    attributes: ['id', 'block', 'lot', 'packageLength', 'packageWidth', 'receivingLength', 'receivingWidth', 'inventoryProductId'],
+    attributes: [
+      'id',
+      'block',
+      'lot',
+      'packageLength',
+      'packageWidth',
+      'receivingLength',
+      'receivingWidth',
+      'isBroken',
+      'parentSlabId',
+      'inventoryProductId',
+    ],
     include: [
       {
         association: 'inventoryProduct',
-        attributes: ['id', 'binId'],
+        attributes: ['id', 'binId', 'status', 'receivingCondition'],
         required: true
       }
     ]

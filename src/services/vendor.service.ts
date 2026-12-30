@@ -35,6 +35,7 @@ import * as vendorContactRepository from "../repositories/vendorContact.reposito
 import { COUNTRIES } from "../constants/countries";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { validateAndNormalizePhone } from "../utils/phone.util";
 
 export const parseCountryToId = (country: any): string | null => {
   if (country === null || country === undefined) return null;
@@ -83,6 +84,19 @@ export const registerVendor = async (vendorData: any, clientId: number) => {
   return await withAuditEvent(AUDIT_EVENTS.VENDOR_CREATE, async ({ transaction }) => {
     if (!vendorData.name) {
       throw new Error("Name is a required field.");
+    }
+
+    if (vendorData.primaryPhoneNo !== undefined) {
+      vendorData.primaryPhoneNo = validateAndNormalizePhone(
+        vendorData.primaryPhoneNo,
+        "Primary phone number"
+      );
+    }
+    if (vendorData.secondaryPhoneNo !== undefined) {
+      vendorData.secondaryPhoneNo = validateAndNormalizePhone(
+        vendorData.secondaryPhoneNo,
+        "Secondary phone number"
+      );
     }
 
     // Format country fields
@@ -147,6 +161,19 @@ export const registerVendor = async (vendorData: any, clientId: number) => {
 
 // Update vendor
 export const updateVendor = async (id: number, data: any) => {
+  if (data.primaryPhoneNo !== undefined) {
+    data.primaryPhoneNo = validateAndNormalizePhone(
+      data.primaryPhoneNo,
+      "Primary phone number"
+    );
+  }
+  if (data.secondaryPhoneNo !== undefined) {
+    data.secondaryPhoneNo = validateAndNormalizePhone(
+      data.secondaryPhoneNo,
+      "Secondary phone number"
+    );
+  }
+
   // Format country fields if provided
   if (data.remitCountry !== undefined) {
     data.remitCountry = data.remitCountry ? String(data.remitCountry) : null;

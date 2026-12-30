@@ -28,12 +28,26 @@ import { decimalSubtract } from "../helper/decimal";
 import { customerBulkUploadSchema } from "../validators/customer.validator";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { validateAndNormalizePhone } from "../utils/phone.util";
 
 // Service function to create a customer.
 export const registerCustomer = async (customerData: any, addresses: any[], clientId: number) => {
   return await withAuditEvent(AUDIT_EVENTS.CUSTOMER_CREATE, async ({ transaction }) => {
     if (!customerData.name || !customerData.email) {
       throw new AppError("Name and Email are required fields.", 400);
+    }
+
+    if (customerData.primaryPhoneNumber !== undefined) {
+      customerData.primaryPhoneNumber = validateAndNormalizePhone(
+        customerData.primaryPhoneNumber,
+        "Primary phone number"
+      );
+    }
+    if (customerData.secondaryPhoneNumber !== undefined) {
+      customerData.secondaryPhoneNumber = validateAndNormalizePhone(
+        customerData.secondaryPhoneNumber,
+        "Secondary phone number"
+      );
     }
 
     if (customerData.primaryPhoneNumber) {
@@ -53,8 +67,14 @@ export const registerCustomer = async (customerData: any, addresses: any[], clie
     // Associate customer id to address.
     if (Array.isArray(addresses)) {
       addresses = addresses.map((address) => {
+        const rawContactNumber = address.contactNumber ?? address.number;
+        const normalizedContactNumber =
+          rawContactNumber !== undefined
+            ? validateAndNormalizePhone(rawContactNumber, "Address contact number")
+            : undefined;
         return {
           ...address,
+          ...(normalizedContactNumber !== undefined ? { contactNumber: normalizedContactNumber } : {}),
           customerId: newCustomer.id,
         };
       });
@@ -84,6 +104,19 @@ export const updateCustomer = async (id: number, data: any) => {
     const currentCustomer: any = await models.Customer.findByPk(id, { transaction });
     if (!currentCustomer) throw new AppError("Customer not found", 404);
 
+    if (customerData.primaryPhoneNumber !== undefined) {
+      customerData.primaryPhoneNumber = validateAndNormalizePhone(
+        customerData.primaryPhoneNumber,
+        "Primary phone number"
+      );
+    }
+    if (customerData.secondaryPhoneNumber !== undefined) {
+      customerData.secondaryPhoneNumber = validateAndNormalizePhone(
+        customerData.secondaryPhoneNumber,
+        "Secondary phone number"
+      );
+    }
+
     if (customerData.primaryPhoneNumber && customerData.primaryPhoneNumber !== currentCustomer.primaryPhoneNumber) {
       const existingCustomer = await scoped(models.Customer).findOne({
         where: {
@@ -107,6 +140,10 @@ export const updateCustomer = async (id: number, data: any) => {
           const addressType = addr.addressType?.toUpperCase() || CUSTOMER_ADDRESS_TYPES.REMIT;
           const existing = await customerAddressRepository.getAddressesByCustomerId(id, addressType);
           const primaryAddr = existing.find((a: any) => a.isPrimary) || existing[0];
+          const normalizedAddressPhone = validateAndNormalizePhone(
+            addr.contactNumber || addr.number,
+            "Address contact number"
+          );
           if (primaryAddr) {
             await customerAddressRepository.updateCustomerAddress(primaryAddr.id, {
               address: addr.address,
@@ -115,11 +152,12 @@ export const updateCustomer = async (id: number, data: any) => {
               long: addr.long || null,
               contactName: addr.contactName || null,
               contactEmail: addr.contactEmail || addr.email || null,
-              contactNumber: addr.contactNumber || addr.number || null,
+              contactNumber: normalizedAddressPhone,
             }, transaction);
           } else {
             await customerAddressRepository.createCustomerAddress({
               ...addr,
+              contactNumber: normalizedAddressPhone,
               addressType,
               customerId: id,
               clientId: (updatedCustomer as any).clientId,

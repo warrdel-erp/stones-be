@@ -38,10 +38,10 @@ export const createBill = async (billData: any, locationId: number) => {
         throw new AppError("Associated SIPL not found.", 404);
       }
       if (sipl.get("inventoryReceived")) {
-        throw new AppError("Cannot create a freight bill after inventory has been received.", 400);
+        throw new AppError("Cannot create a vendor bill after inventory has been received.", 400);
       }
       if (isSIPLLocked(sipl)) {
-        throw new AppError("Cannot create a freight bill for a canceled SIPL.", 400);
+        throw new AppError("Cannot create a vendor bill for a canceled SIPL.", 400);
       }
     }
 
@@ -177,10 +177,10 @@ export const updateBill = async (id: number, billData: any, locationId: number) 
         throw new AppError("Associated SIPL not found.", 404);
       }
       if (sipl.get("inventoryReceived")) {
-        throw new AppError("Cannot edit a freight bill after inventory has been received.", 400);
+        throw new AppError("Cannot edit a vendor bill after inventory has been received.", 400);
       }
       if (isSIPLLocked(sipl)) {
-        throw new AppError("Cannot edit a freight bill for a canceled SIPL.", 400);
+        throw new AppError("Cannot edit a vendor bill for a canceled SIPL.", 400);
       }
     }
 
@@ -284,10 +284,10 @@ export const deleteBill = async (id: number) => {
         throw new AppError("Associated SIPL not found.", 404);
       }
       if (sipl.get("inventoryReceived")) {
-        throw new AppError("Cannot delete a freight bill after inventory has been received.", 400);
+        throw new AppError("Cannot delete a vendor bill after inventory has been received.", 400);
       }
       if (isSIPLLocked(sipl)) {
-        throw new AppError("Cannot delete a freight bill for a canceled SIPL.", 400);
+        throw new AppError("Cannot delete a vendor bill for a canceled SIPL.", 400);
       }
     }
 

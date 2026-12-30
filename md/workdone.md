@@ -1398,3 +1398,12 @@ question--
 1. data monitoring on server.
 2. Bit load testing
 3. receiving info is mandatory before receiving SIPL
+4. condition of inventoryProduct during receiving in PO.
+5. change label of sidebar item for receiving info under "Warehouse" to "Goods Receipts"
+6. there will not be days in front of COD.
+7. pre-receiving worksheet -> show list of product with blank filled data.
+8. change design of "Back" button.
+9. change Freight bill -> vendor bill
+10. show three tabs in bin change page (all, assigned, unassigned).
+11. jump to given page in pagination.
+12. remove read tracking from transaction.

@@ -18,7 +18,7 @@ export const submitReceivingInfoController = catchAsync(async (req: AuthRequest,
     throw new AppError("Valid SIPL ID is required.", 400);
   }
 
-  const result = await siplService.submitSiplReceivingInfo(Number(id), req.body);
+  const result = await siplService.submitSiplReceivingInfo(Number(id), req.body, req.user?.id);
 
   SuccessResponse(res, 200, "Receiving info submitted successfully.", result);
 });
@@ -273,7 +273,7 @@ export const getSIPLById = catchAsync(async (req: Request, res: Response) => {
 
 // Get all SIPLs
 export const getAllSIPLs = catchAsync(async (req: AuthRequest, res: Response) => {
-  const { page = 1, limit = 10, supplierId, inventoryReceived, receivingInfoSubmitted, search } = req.query;
+  const { page = 1, limit = 10, supplierId, inventoryReceived, receivingInfoSubmitted, requiresInspection, search } = req.query;
 
   const clientId = req.user?.clientId
 
@@ -284,7 +284,8 @@ export const getAllSIPLs = catchAsync(async (req: AuthRequest, res: Response) =>
     supplierId ? Number(supplierId) : undefined,
     inventoryReceived !== undefined ? inventoryReceived === "true" : undefined,
     search ? String(search) : undefined,
-    receivingInfoSubmitted !== undefined ? receivingInfoSubmitted === "true" : undefined
+    receivingInfoSubmitted !== undefined ? receivingInfoSubmitted === "true" : undefined,
+    requiresInspection !== undefined ? requiresInspection === "true" : undefined
   );
   SuccessResponse(res, 200, "SIPLs fetched successfully", sipls.data, {
     page: sipls.page,

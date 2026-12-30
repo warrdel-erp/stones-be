@@ -1,7 +1,7 @@
-import { Op, Transaction } from "sequelize";
+import { Op, Transaction, fn, col } from "sequelize";
 import * as models from "../models";
 import { AppError } from "../helper/appError";
-import { INVENTORY_ITEM_STATUS } from "../constants";
+import { INVENTORY_ITEM_STATUS, RECEIVING_CONDITION } from "../constants";
 import { getExcludedInventoryStatuses, InventoryStatusFilterInput } from "../utils/inventoryStatusFilter.util";
 import { scoped } from "../utils/scoped";
 import { getNextSequenceNumber, getPreviewSequenceNumber } from "../services/sequence.service";
@@ -244,7 +244,8 @@ export const getAllSIPLs = async (
   supplierId?: number,
   inventoryReceived?: boolean,
   search?: string,
-  receivingInfoSubmitted?: boolean
+  receivingInfoSubmitted?: boolean,
+  requiresInspection?: boolean
 ) => {
   const offset = (Number(page) - 1) * Number(limit);
 
@@ -254,6 +255,22 @@ export const getAllSIPLs = async (
   }
   if (receivingInfoSubmitted !== undefined) {
     where.receivingInfoSubmitted = receivingInfoSubmitted;
+  }
+  if (requiresInspection === true) {
+    const inspectionRows: any[] = await scoped(models.InventoryProduct).findAll({
+      where: {
+        siplId: { [Op.ne]: null },
+        status: { [Op.ne]: INVENTORY_ITEM_STATUS.BROKEN },
+        receivingCondition: RECEIVING_CONDITION.REQUIRES_INSPECTION,
+      },
+      attributes: [[fn("DISTINCT", col("siplId")), "siplId"]],
+      raw: true,
+    });
+    const matchingSiplIds = inspectionRows.map((r: any) => Number(r.siplId)).filter(Boolean);
+    if (matchingSiplIds.length === 0) {
+      return { rows: [], count: 0 };
+    }
+    where.id = { [Op.in]: matchingSiplIds };
   }
   if (search) {
     where[Op.or] = [
@@ -521,4 +538,43 @@ export const updateSiplS3FileId = async (
     { s3FileId },
     { where: { id: siplId }, transaction, individualHooks: true }
   );
+};
+
+// Get grouped receiving condition counts (requiresInspectionCount, brokenSlabsCount) for a list of SIPL IDs
+export const getReceivingConditionCountsBySiplIds = async (
+  siplIds: number[]
+): Promise<Record<number, { requiresInspectionCount: number; brokenSlabsCount: number }>> => {
+  const result: Record<number, { requiresInspectionCount: number; brokenSlabsCount: number }> = {};
+  if (!siplIds || siplIds.length === 0) return result;
+
+  const rows: any[] = await scoped(models.InventoryProduct).findAll({
+    where: {
+      siplId: { [Op.in]: siplIds },
+    },
+    attributes: [
+      "siplId",
+      "receivingCondition",
+      "status",
+      [fn("COUNT", col("id")), "count"],
+    ],
+    group: ["siplId", "receivingCondition", "status"],
+    raw: true,
+  });
+
+  for (const row of rows) {
+    const sid = Number(row.siplId);
+    if (!sid) continue;
+    if (!result[sid]) {
+      result[sid] = { requiresInspectionCount: 0, brokenSlabsCount: 0 };
+    }
+    const cnt = Number(row.count) || 0;
+    const isBroken = row.status === INVENTORY_ITEM_STATUS.BROKEN || row.receivingCondition === RECEIVING_CONDITION.BROKEN;
+    if (isBroken) {
+      result[sid].brokenSlabsCount += cnt;
+    } else if (row.receivingCondition === RECEIVING_CONDITION.REQUIRES_INSPECTION) {
+      result[sid].requiresInspectionCount += cnt;
+    }
+  }
+
+  return result;
 };

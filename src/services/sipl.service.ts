@@ -15,7 +15,7 @@ import * as journalEntryService from "../services/journalEntry.service";
 import * as siplService from "../services/sipl.service";
 import * as slabService from "../services/slab.service";
 import * as paymentBillRepository from "../repositories/paymentBills.repository";
-import { PAYMENT_TERMS, INVENTORY_ITEM_STATUS } from "../constants";
+import { PAYMENT_TERMS, INVENTORY_ITEM_STATUS, RECEIVING_CONDITION } from "../constants";
 import { randomId, sumDecimal, isSIPLLocked } from "../helper";
 import * as genericProductRepository from "../repositories/genericProduct.repository";
 import * as productRepository from "../repositories/product.repository";
@@ -337,18 +337,61 @@ export const getSIPLById = async (id: number) => {
     sipl.s3File.url = await s3FileService.generateSignedGetUrl(sipl.s3File.s3Bucket, sipl.s3File.s3Key);
   }
 
-  // Calculate totalReceivedQuantity, totalPackagingQuantity
-  sipl.siplProducts = sipl.siplProducts.map((siplProduct: any) => {
+  // Calculate totalReceivedQuantity, totalPackagingQuantity, and condition counts
+  let siplRequiresInspectionCount = 0;
+  let siplBrokenSlabsCount = 0;
+  let siplGoodItemsCount = 0;
 
-    const totalReceivedQuantity = sumDecimal(siplProduct.slabs, "receivedSqrFt")
-    const totalPackagingQuantity = sumDecimal(siplProduct.slabs, "packagedSqrFt")
+  sipl.siplProducts = sipl.siplProducts.map((siplProduct: any) => {
+    const slabs = siplProduct.slabs || [];
+    const genericProducts = siplProduct.genericProducts || [];
+
+    const rootSlabs = slabs.filter((s: any) => !s.parentSlabId);
+    const activeSlabs = slabs.filter(
+      (s: any) => !s.isBroken && s.inventoryProduct?.status !== INVENTORY_ITEM_STATUS.BROKEN
+    );
+
+    const totalReceivedQuantity = sumDecimal(activeSlabs, "receivedSqrFt");
+    const totalPackagingQuantity = sumDecimal(rootSlabs, "packagedSqrFt");
     const itemUnitCost = totalPackagingQuantity ? decimalDivide(siplProduct.totalCost, totalPackagingQuantity) : 0;
+
+    let productRequiresInspectionCount = 0;
+    let productBrokenSlabsCount = 0;
+
+    slabs.forEach((s: any) => {
+      const ip = s.inventoryProduct;
+      const isBroken = Boolean(s.isBroken) || ip?.status === INVENTORY_ITEM_STATUS.BROKEN;
+      if (isBroken) {
+        productBrokenSlabsCount++;
+        siplBrokenSlabsCount++;
+      } else if (ip?.receivingCondition === RECEIVING_CONDITION.REQUIRES_INSPECTION) {
+        productRequiresInspectionCount++;
+        siplRequiresInspectionCount++;
+      } else {
+        siplGoodItemsCount++;
+      }
+    });
+
+    genericProducts.forEach((gp: any) => {
+      const ip = gp.inventoryProduct;
+      if (ip?.status === INVENTORY_ITEM_STATUS.BROKEN) {
+        productBrokenSlabsCount++;
+        siplBrokenSlabsCount++;
+      } else if (ip?.receivingCondition === RECEIVING_CONDITION.REQUIRES_INSPECTION) {
+        productRequiresInspectionCount++;
+        siplRequiresInspectionCount++;
+      } else {
+        siplGoodItemsCount++;
+      }
+    });
 
     return {
       ...siplProduct,
       totalReceivedQuantity,
       totalPackagingQuantity,
-      itemUnitCost
+      itemUnitCost,
+      requiresInspectionCount: productRequiresInspectionCount,
+      brokenSlabsCount: productBrokenSlabsCount,
     };
   });
 
@@ -419,6 +462,9 @@ export const getSIPLById = async (id: number) => {
     ...calculations,
     totalPaidBillAmount,
     totalPaidSiloAmount,
+    requiresInspectionCount: siplRequiresInspectionCount,
+    brokenSlabsCount: siplBrokenSlabsCount,
+    goodItemsCount: siplGoodItemsCount,
     isScanned,
     isScanConfirmed,
     aiScanStatus,
@@ -449,7 +495,8 @@ export const getAllSIPLs = async (
   supplierId?: number,
   inventoryReceived?: boolean,
   search?: string,
-  receivingInfoSubmitted?: boolean
+  receivingInfoSubmitted?: boolean,
+  requiresInspection?: boolean
 ) => {
   let { rows, count }: any = await siplRepository.getAllSIPLs(
     page,
@@ -458,8 +505,12 @@ export const getAllSIPLs = async (
     supplierId,
     inventoryReceived,
     search,
-    receivingInfoSubmitted
+    receivingInfoSubmitted,
+    requiresInspection
   );
+
+  const siplIds = rows.map((r: any) => Number(r.id)).filter(Boolean);
+  const conditionCountsMap = await siplRepository.getReceivingConditionCountsBySiplIds(siplIds);
 
   rows = await Promise.all(rows.map(async (sipl: any) => {
     sipl = sipl.get({ plain: true });
@@ -473,6 +524,9 @@ export const getAllSIPLs = async (
     }
 
     sipl.calculations = await getSiplCalculations(sipl.id);
+    const counts = conditionCountsMap[Number(sipl.id)] || { requiresInspectionCount: 0, brokenSlabsCount: 0 };
+    sipl.requiresInspectionCount = counts.requiresInspectionCount;
+    sipl.brokenSlabsCount = counts.brokenSlabsCount;
 
     return sipl;
   }))
@@ -504,12 +558,14 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
     "amount"
   );
 
-  // Calculate total area of slabs that packaged.
+  // Calculate total area of root slabs that were packaged (exclude split child slabs).
   const totalPackagingArea = Number(
     siplData.siplProducts
       .reduce(
-        (sum: number, siplProduct: any) =>
-          sum + sumDecimal(siplProduct.slabs, "packagedSqrFt"),
+        (sum: number, siplProduct: any) => {
+          const rootSlabs = (siplProduct.slabs || []).filter((s: any) => !s.parentSlabId);
+          return sum + sumDecimal(rootSlabs, "packagedSqrFt");
+        },
         0
       )
   );
@@ -526,24 +582,31 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
   );
 
 
-  // Calculate total received quantity across all products (slabs receivedSqrFt + generic products count).
+  // Calculate total received quantity across all active (non-broken) products.
   const totalReceivingQuantity = siplData.siplProducts.reduce(
     (sum: number, siplProduct: any) => {
+      const activeSlabs = (siplProduct.slabs || []).filter(
+        (s: any) => !s.isBroken && s.inventoryProduct?.status !== INVENTORY_ITEM_STATUS.BROKEN
+      );
       const productReceivedQty = siplProduct.requestedPurchaseProduct?.product?.isSlabType
-        ? sumDecimal(siplProduct.slabs, "receivedSqrFt")
+        ? sumDecimal(activeSlabs, "receivedSqrFt")
         : (siplProduct.genericProducts?.length || 0);
       return decimal.decimalAdd(sum, productReceivedQty);
     },
     0
   );
 
-  // Cost basis quantity falls back to packaging area when receiving dimensions are not yet entered.
+  // Cost basis quantity falls back to root packaging area when receiving dimensions are not yet entered.
   const totalCostBasisQuantity = siplData.siplProducts.reduce(
     (sum: number, siplProduct: any) => {
       let productBasisQty: number;
       if (siplProduct.requestedPurchaseProduct?.product?.isSlabType) {
-        const receivedArea = sumDecimal(siplProduct.slabs, "receivedSqrFt");
-        productBasisQty = receivedArea > 0 ? receivedArea : sumDecimal(siplProduct.slabs, "packagedSqrFt");
+        const activeSlabs = (siplProduct.slabs || []).filter(
+          (s: any) => !s.isBroken && s.inventoryProduct?.status !== INVENTORY_ITEM_STATUS.BROKEN
+        );
+        const rootSlabs = (siplProduct.slabs || []).filter((s: any) => !s.parentSlabId);
+        const receivedArea = sumDecimal(activeSlabs, "receivedSqrFt");
+        productBasisQty = receivedArea > 0 ? receivedArea : sumDecimal(rootSlabs, "packagedSqrFt");
       } else {
         productBasisQty = siplProduct.genericProducts?.length || 0;
       }
@@ -577,15 +640,20 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
 
   // Calculation according to product.
   const dataAccordingToProduct = siplData.siplProducts.map((siplProduct: any) => {
-    // total received area as per product.
-    let totalReceivedQuantity = sumDecimal(siplProduct.slabs, "receivedSqrFt");
+    const activeSlabs = (siplProduct.slabs || []).filter(
+      (s: any) => !s.isBroken && s.inventoryProduct?.status !== INVENTORY_ITEM_STATUS.BROKEN
+    );
+    const rootSlabs = (siplProduct.slabs || []).filter((s: any) => !s.parentSlabId);
+
+    // total received area as per product (active/non-broken slabs only).
+    let totalReceivedQuantity = sumDecimal(activeSlabs, "receivedSqrFt");
 
     if (!siplProduct.requestedPurchaseProduct.product.isSlabType) {
       totalReceivedQuantity = siplProduct.genericProducts.length;
     }
 
-    // total packaging area as per product.
-    let totalPackagingAreaPerProduct = sumDecimal(siplProduct.slabs, "packagedSqrFt");
+    // total packaging area as per product (root packaged slabs only).
+    let totalPackagingAreaPerProduct = sumDecimal(rootSlabs, "packagedSqrFt");
 
     if (!siplProduct.requestedPurchaseProduct.product.isSlabType) {
       totalPackagingAreaPerProduct = siplProduct.genericProducts.length;
@@ -659,7 +727,7 @@ export const getSiplCalculations = async (siplId: number, transaction?: Transact
 
         siplProductQuantity: siplProduct.quantity,
 
-        totalSlabs: siplProduct.slabs.length,
+        totalSlabs: activeSlabs.length,
         totalPrice: totalSIPLProductPrice,
         totalPackagingPrice,
         totalFreight,
@@ -838,10 +906,11 @@ export const cancelSIPLService = async (siplId: number, locationId: number, clie
   });
 };
 
-// Submit or update receiving info (receivingLength, receivingWidth) and optional bin for an SIPL before inventory is received
+// Submit or update receiving info (receivingLength, receivingWidth, condition, broken descending slabs, optional bin) for an SIPL before inventory is received
 export const submitSiplReceivingInfo = async (
   siplId: number,
-  payload: SubmitSiplReceivingInfoInput
+  payload: SubmitSiplReceivingInfoInput,
+  userId?: number
 ) => {
   return await withAuditEvent(AUDIT_EVENTS.SIPL_SUBMIT_RECEIVING_INFO, async ({ transaction }) => {
     const sipl: any = await siplRepository.findSIPLByIdScoped(siplId, transaction, true);
@@ -856,9 +925,15 @@ export const submitSiplReceivingInfo = async (
       );
     }
 
-    const existingSlabs: any[] = await scoped(models.Slab).findAll({
-      where: { siplId },
-      attributes: ["id", "inventoryProductId"],
+    // Fetch all root slabs (parentSlabId is null) with their inventory product
+    const existingRootSlabs: any[] = await scoped(models.Slab).findAll({
+      where: { siplId, parentSlabId: { [Op.is]: null } },
+      include: [
+        {
+          association: "inventoryProduct",
+          required: false,
+        },
+      ],
       transaction,
     });
 
@@ -868,12 +943,12 @@ export const submitSiplReceivingInfo = async (
       transaction,
     });
 
-    if (existingSlabs.length === 0 && existingGenericProducts.length === 0) {
+    if (existingRootSlabs.length === 0 && existingGenericProducts.length === 0) {
       throw new AppError("No inventory products found for this SIPL. Add packaging info first.", 400);
     }
 
     const existingSlabMap = new Map<number, any>(
-      existingSlabs.map((s: any) => [Number(s.id), s.get({ plain: true })])
+      existingRootSlabs.map((s: any) => [Number(s.id), s.get({ plain: true })])
     );
     const existingGenericMap = new Map<number, any>(
       existingGenericProducts.map((g: any) => [Number(g.id), g.get({ plain: true })])
@@ -882,7 +957,7 @@ export const submitSiplReceivingInfo = async (
     const submittedSlabs = payload.slabs || [];
     const submittedGenerics = payload.genericProducts || [];
 
-    // Ensure every submitted slab belongs to this SIPL and no duplicates
+    // Ensure every submitted slab belongs to this SIPL's root slabs and no duplicates
     const seenSlabIds = new Set<number>();
     for (const s of submittedSlabs) {
       if (!existingSlabMap.has(s.id)) {
@@ -894,11 +969,11 @@ export const submitSiplReceivingInfo = async (
       seenSlabIds.add(s.id);
     }
 
-    // Ensure every slab in the SIPL has receiving dimensions supplied
+    // Ensure every root slab in the SIPL has receiving info supplied
     if (seenSlabIds.size !== existingSlabMap.size) {
       const missingIds = Array.from(existingSlabMap.keys()).filter((id) => !seenSlabIds.has(id));
       throw new AppError(
-        `Receiving dimensions are required for all slabs in this SIPL. Missing ${missingIds.length} slab(s).`,
+        `Receiving info is required for all slabs in this SIPL. Missing ${missingIds.length} slab(s).`,
         400
       );
     }
@@ -915,14 +990,61 @@ export const submitSiplReceivingInfo = async (
       seenGenericIds.add(g.id);
     }
 
-    // Validate all non-null binIds exist within tenant/location scope
+    // Validate broken pieces dimensions against parent slab packaging dimensions
+    for (const s of submittedSlabs) {
+      const condition = s.condition || RECEIVING_CONDITION.GOOD;
+      if (condition === RECEIVING_CONDITION.BROKEN) {
+        const parentSlab = existingSlabMap.get(s.id);
+        const pieces = s.brokenPieces || [];
+        if (pieces.length < 1) {
+          throw new AppError(
+            `Slab ${parentSlab?.inventoryProduct?.combinedNumber || s.id} is marked Broken and requires at least one descending slab piece.`,
+            400
+          );
+        }
+
+        const parentPkgLength = Number(parentSlab?.packageLength) || 0;
+        const parentPkgWidth = Number(parentSlab?.packageWidth) || 0;
+        const parentPkgArea =
+          parentPkgLength > 0 && parentPkgWidth > 0
+            ? decimalDivide(decimalMultiply(parentPkgLength, parentPkgWidth), 144)
+            : 0;
+
+        let runningArea = 0;
+        for (const piece of pieces) {
+          if (parentPkgLength > 0 && decimalGreaterThan(piece.receivingLength, parentPkgLength)) {
+            throw new AppError(
+              `Descending piece length (${piece.receivingLength}) cannot exceed original slab packaging length (${parentPkgLength}) for slab ${parentSlab?.inventoryProduct?.combinedNumber || s.id}.`,
+              400
+            );
+          }
+          if (parentPkgWidth > 0 && decimalGreaterThan(piece.receivingWidth, parentPkgWidth)) {
+            throw new AppError(
+              `Descending piece width (${piece.receivingWidth}) cannot exceed original slab packaging width (${parentPkgWidth}) for slab ${parentSlab?.inventoryProduct?.combinedNumber || s.id}.`,
+              400
+            );
+          }
+          const pieceArea = decimalDivide(decimalMultiply(piece.receivingLength, piece.receivingWidth), 144);
+          runningArea = decimalAdd(runningArea, pieceArea);
+        }
+
+        if (parentPkgArea > 0 && decimalGreaterThan(runningArea, parentPkgArea)) {
+          throw new AppError(
+            `Total descending pieces area (${runningArea.toFixed(2)} SF) cannot exceed original slab packaging area (${parentPkgArea.toFixed(2)} SF) for slab ${parentSlab?.inventoryProduct?.combinedNumber || s.id}.`,
+            400
+          );
+        }
+      }
+    }
+
+    // Validate all non-null binIds across slabs, broken pieces, and generic products
+    const allBinIds: Array<number | null | undefined> = [
+      ...submittedSlabs.map((s) => s.binId),
+      ...submittedSlabs.flatMap((s) => (s.brokenPieces || []).map((p) => p.binId)),
+      ...submittedGenerics.map((g) => g.binId),
+    ];
     const uniqueBinIds = Array.from(
-      new Set(
-        [
-          ...submittedSlabs.map((s) => s.binId),
-          ...submittedGenerics.map((g) => g.binId),
-        ].filter((binId): binId is number => typeof binId === "number" && binId > 0)
-      )
+      new Set(allBinIds.filter((binId): binId is number => typeof binId === "number" && binId > 0))
     );
 
     if (uniqueBinIds.length > 0) {
@@ -936,36 +1058,213 @@ export const submitSiplReceivingInfo = async (
       }
     }
 
-    // Update slabs receivingLength & receivingWidth and optional binId
-    for (const s of submittedSlabs) {
-      await slabRepository.updateSlabById(
-        s.id,
-        {
-          receivingLength: s.receivingLength,
-          receivingWidth: s.receivingWidth,
-        },
-        transaction
-      );
+    // Remove any previously generated pre-receive child slabs for this SIPL so edits/reversals stay clean and sequential
+    const existingChildSlabs: any[] = await scoped(models.Slab).findAll({
+      where: { siplId, parentSlabId: { [Op.ne]: null } },
+      attributes: ["id", "inventoryProductId"],
+      transaction,
+    });
 
-      const existingSlab = existingSlabMap.get(s.id);
-      if (s.binId !== undefined && existingSlab?.inventoryProductId) {
-        await scoped(models.InventoryProduct).update(
-          { binId: s.binId ?? null },
-          {
-            where: { id: existingSlab.inventoryProductId },
-            transaction,
-            individualHooks: true,
-          }
-        );
+    if (existingChildSlabs.length > 0) {
+      const childSlabIds = existingChildSlabs.map((c: any) => c.id);
+      const childInvProdIds = existingChildSlabs
+        .map((c: any) => c.inventoryProductId)
+        .filter(Boolean);
+
+      await scoped(models.SlabRemeasurement).destroy({
+        where: { slabId: { [Op.in]: childSlabIds } },
+        transaction,
+        individualHooks: true,
+      });
+
+      if (childInvProdIds.length > 0) {
+        await models.InventoryProductImage.destroy({
+          where: { inventoryProductId: { [Op.in]: childInvProdIds } },
+          transaction,
+          individualHooks: true,
+        });
+      }
+
+      await scoped(models.Slab).destroy({
+        where: { id: { [Op.in]: childSlabIds } },
+        transaction,
+        individualHooks: true,
+      });
+
+      if (childInvProdIds.length > 0) {
+        await scoped(models.InventoryProduct).destroy({
+          where: { id: { [Op.in]: childInvProdIds } },
+          transaction,
+          individualHooks: true,
+        });
       }
     }
 
-    // Update optional binId for generic products
+    // Track sequential serialNumber and per-product slabNumber for newly created descending slabs
+    let runningSerialNumber = await slabRepository.getLastSerialNumber(
+      sipl.purchaseOrderId,
+      siplId,
+      transaction
+    );
+    const runningSlabNumberByProduct = new Map<number, number>();
+    const sellingPriceByProduct = new Map<number, number | undefined>();
+
+    let createdChildSlabsCount = 0;
+    let brokenSlabsCount = 0;
+    let requiresInspectionCount = 0;
+
+    // Process each root slab
+    for (const s of submittedSlabs) {
+      const existingSlab = existingSlabMap.get(s.id);
+      const condition = s.condition || RECEIVING_CONDITION.GOOD;
+
+      if (condition === RECEIVING_CONDITION.BROKEN) {
+        brokenSlabsCount++;
+        const pieces = s.brokenPieces || [];
+
+        // Mark parent slab as broken and its InventoryProduct as BROKEN (matching splitSlab flow; slabs.status is deprecated and does not include BROKEN)
+        await slabRepository.updateSlabById(
+          s.id,
+          {
+            isBroken: true,
+            receivingLength: existingSlab.packageLength || existingSlab.receivingLength || null,
+            receivingWidth: existingSlab.packageWidth || existingSlab.receivingWidth || null,
+            ...(userId ? { updatedBy: userId } : {}),
+          },
+          transaction
+        );
+
+        if (existingSlab?.inventoryProductId) {
+          await scoped(models.InventoryProduct).update(
+            {
+              status: INVENTORY_ITEM_STATUS.BROKEN,
+              receivingCondition: RECEIVING_CONDITION.BROKEN,
+              binId: null,
+            },
+            {
+              where: { id: existingSlab.inventoryProductId },
+              transaction,
+              individualHooks: true,
+            }
+          );
+        }
+
+        // Resolve product selling price & next slabNumber for this product
+        const productId = Number(existingSlab.productId);
+        if (!sellingPriceByProduct.has(productId)) {
+          const prod: any = await productRepository.getProductByIdSimple(productId, transaction);
+          sellingPriceByProduct.set(productId, prod?.singleUnitPrice);
+        }
+        if (!runningSlabNumberByProduct.has(productId)) {
+          const lastSlabNo = await slabRepository.getLastSlabNumber(productId, siplId, transaction);
+          runningSlabNumberByProduct.set(productId, lastSlabNo);
+        }
+
+        const sellingPrice =
+          existingSlab.inventoryProduct?.sellingPrice ?? sellingPriceByProduct.get(productId);
+        const baseCombinedNumber = existingSlab.inventoryProduct?.combinedNumber || "";
+
+        // Create child InventoryProducts with hierarchical combinedNumber (<parent>-1, <parent>-2, ...)
+        const newInventoryProductsData = pieces.map((piece, index) => ({
+          binId: piece.binId ?? null,
+          combinedNumber: `${baseCombinedNumber}-${index + 1}`,
+          isSlabType: true,
+          sellingPrice,
+          siplId,
+          productId,
+          clientId: existingSlab.clientId,
+          status: INVENTORY_ITEM_STATUS.INITIATE,
+          receivingCondition: RECEIVING_CONDITION.GOOD,
+        }));
+
+        const newInventoryProducts: any[] = await scoped(models.InventoryProduct).bulkCreate(
+          newInventoryProductsData,
+          { transaction, individualHooks: true }
+        );
+
+        let currentSlabNo = runningSlabNumberByProduct.get(productId) || 0;
+        const newSlabsData = newInventoryProducts.map((invProd: any, index: number) => {
+          runningSerialNumber += 1;
+          currentSlabNo += 1;
+          const piece = pieces[index];
+          return {
+            serialNumber: runningSerialNumber,
+            slabNumber: currentSlabNo,
+            barcode: randomId().toUpperCase(),
+            entryUnit: existingSlab.entryUnit,
+            packageLength: piece.receivingLength,
+            packageWidth: piece.receivingWidth,
+            receivingLength: piece.receivingLength,
+            receivingWidth: piece.receivingWidth,
+            block: existingSlab.block,
+            lot: existingSlab.lot,
+            notes: existingSlab.notes,
+            status: INVENTORY_ITEM_STATUS.INITIATE,
+            inventoryProductId: invProd.id,
+            purchaseOrderId: existingSlab.purchaseOrderId ?? sipl.purchaseOrderId,
+            siplId,
+            siplProductId: existingSlab.siplProductId || null,
+            productId,
+            clientId: existingSlab.clientId,
+            parentSlabId: existingSlab.id,
+            createdBy: userId ?? existingSlab.createdBy,
+            updatedBy: userId ?? existingSlab.updatedBy,
+            isBroken: false,
+          };
+        });
+        runningSlabNumberByProduct.set(productId, currentSlabNo);
+
+        await slabRepository.createSlabs(newSlabsData, transaction);
+        createdChildSlabsCount += newSlabsData.length;
+      } else {
+        if (condition === RECEIVING_CONDITION.REQUIRES_INSPECTION) {
+          requiresInspectionCount++;
+        }
+
+        // Good or Requires Inspection: keep/restore slab as active INITIATE
+        await slabRepository.updateSlabById(
+          s.id,
+          {
+            isBroken: false,
+            status: INVENTORY_ITEM_STATUS.INITIATE,
+            receivingLength: s.receivingLength,
+            receivingWidth: s.receivingWidth,
+            ...(userId ? { updatedBy: userId } : {}),
+          },
+          transaction
+        );
+
+        if (existingSlab?.inventoryProductId) {
+          await scoped(models.InventoryProduct).update(
+            {
+              status: INVENTORY_ITEM_STATUS.INITIATE,
+              receivingCondition: condition,
+              ...(s.binId !== undefined ? { binId: s.binId ?? null } : {}),
+            },
+            {
+              where: { id: existingSlab.inventoryProductId },
+              transaction,
+              individualHooks: true,
+            }
+          );
+        }
+      }
+    }
+
+    // Update condition & optional binId for generic products
     for (const g of submittedGenerics) {
       const existingGeneric = existingGenericMap.get(g.id);
-      if (g.binId !== undefined && existingGeneric?.inventoryProductId) {
+      const condition = g.condition || RECEIVING_CONDITION.GOOD;
+      if (condition === RECEIVING_CONDITION.REQUIRES_INSPECTION) {
+        requiresInspectionCount++;
+      }
+
+      if (existingGeneric?.inventoryProductId) {
         await scoped(models.InventoryProduct).update(
-          { binId: g.binId ?? null },
+          {
+            receivingCondition: condition,
+            ...(g.binId !== undefined ? { binId: g.binId ?? null } : {}),
+          },
           {
             where: { id: existingGeneric.inventoryProductId },
             transaction,
@@ -982,6 +1281,9 @@ export const submitSiplReceivingInfo = async (
       siplId,
       updatedSlabsCount: submittedSlabs.length,
       updatedGenericProductsCount: submittedGenerics.length,
+      brokenSlabsCount,
+      createdChildSlabsCount,
+      requiresInspectionCount,
       receivingInfoSubmitted: true,
     };
   });

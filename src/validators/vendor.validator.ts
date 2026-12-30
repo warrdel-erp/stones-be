@@ -1,13 +1,14 @@
 import { z } from "zod";
+import { bulkPhoneSchema } from "./phone.validator";
 
 export const vendorBulkUploadSchema = z.object({
   name: z.string({ required_error: "Name is required" }).min(1, "Name cannot be empty"),
   printName: z.string().optional().nullable(),
   email: z.union([z.string().email("Invalid email format"), z.literal("")]).optional().nullable(),
-  primaryPhoneNo: z.string().optional().nullable(),
+  primaryPhoneNo: bulkPhoneSchema("primaryPhoneNo"),
   type: z.enum(["FREIGHT", "SUPPLIER"], { required_error: "Type is required (FREIGHT or SUPPLIER)" }),
   contactName: z.string().optional().nullable(),
-  secondaryPhoneNo: z.string().optional().nullable(),
+  secondaryPhoneNo: bulkPhoneSchema("secondaryPhoneNo"),
   landlineNo: z.string().optional().nullable(),
   accountingEmail: z.union([z.string().email(), z.literal("")]).optional().nullable(),
   vendorScope: z.string().optional().nullable(),

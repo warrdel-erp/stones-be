@@ -27,7 +27,7 @@ const CustomerAddress = sequelize.define(
       type: DataTypes.STRING(255),
     },
     contactNumber: {
-      type: DataTypes.STRING(15),
+      type: DataTypes.STRING(25),
     },
     lat: {
       type: DataTypes.DECIMAL(10, 8),

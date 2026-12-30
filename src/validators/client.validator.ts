@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requiredPhoneSchema } from "./phone.validator";
 
 export const registerClientSchema = z.object({
   primary: z.object({
@@ -14,10 +15,7 @@ export const registerClientSchema = z.object({
       required_error: "Email is required",
       invalid_type_error: "Email must be a string",
     }).email("Please provide a valid email address"),
-    phone: z.string({
-      required_error: "Phone number is required",
-      invalid_type_error: "Phone number must be a string",
-    }).min(10, "Phone number must be at least 10 digits"),
+    phone: requiredPhoneSchema("Phone number"),
     password: z.string({
       required_error: "Password is required",
       invalid_type_error: "Password must be a string",
@@ -47,10 +45,7 @@ export const registerClientSchema = z.object({
       required_error: "Contact name is required",
       invalid_type_error: "Contact name must be a string",
     }).min(1, "Contact name is required"),
-    contactNumber: z.string({
-      required_error: "Contact number is required",
-      invalid_type_error: "Contact number must be a string",
-    }).length(10, "Contact number must be exactly 10 digits"),
+    contactNumber: requiredPhoneSchema("Contact number"),
     contactMail: z.string({
       required_error: "Contact email is required",
       invalid_type_error: "Contact email must be a string",
@@ -96,12 +91,7 @@ export const registerClientSchema = z.object({
       required_error: "Contact person name is required",
       invalid_type_error: "Contact person name must be a string",
     }).min(1, "Contact person name is required"),
-    contactMobile: z.string({
-      required_error: "Contact mobile is required",
-      invalid_type_error: "Contact mobile must be a string",
-    }).min(10, "Mobile number must be exactly 10 digits")
-      .max(10, "Mobile number must be exactly 10 digits")
-      .regex(/^\d+$/, "Contact mobile must contain only numbers"),
+    contactMobile: requiredPhoneSchema("Contact mobile"),
     email: z.string({
       required_error: "Email is required",
       invalid_type_error: "Email must be a string",

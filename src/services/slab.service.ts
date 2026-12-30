@@ -7,7 +7,7 @@ import * as inventoryProductRepository from "../repositories/inventoryProduct.re
 import * as productRepository from "../repositories/product.repository";
 import * as journalEntryService from "../services/journalEntry.service";
 import * as models from "../models";
-import { INVENTORY_ITEM_STATUS } from "../constants";
+import { INVENTORY_ITEM_STATUS, RECEIVING_CONDITION } from "../constants";
 import { randomId, isSIPLLocked } from "../helper";
 import { scoped } from "../utils/scoped";
 import * as genericProductRepository from "../repositories/genericProduct.repository";
@@ -113,40 +113,33 @@ export const bulkUpdateSlabs = async (slabsData: Array<{ id: number;[key: string
 };
 
 /**
- * Check if all slabs in a SIPL are fully filled for receiving inventory.
- * A slab is ready if it has:
- * - Packaging details: block, bundle (lot), packageLength > 0, packageWidth > 0
- * - Receiving details: receivingLength > 0, receivingWidth > 0
+ * Check if all slabs and generic products in a SIPL are ready for receiving inventory.
+ * Requirements:
+ * - Root slabs must have packaging details: block, bundle (lot), packageLength > 0, packageWidth > 0
+ * - Active (non-broken) slabs must have receiving details: receivingLength > 0, receivingWidth > 0
+ * - Broken root slabs must have at least one descending child slab with receivingLength > 0 and receivingWidth > 0
+ * - No active inventory product (slab or generic product) may be marked as "requires_inspection"
  * Bin assignment remains optional.
- * If no slabs are present and only generic products exist, it is considered as success.
  */
 export const checkSiplSlabsFullyFilled = async (siplId: number) => {
-  // Fetch slabs with inventory products from repository
-  const slabs = await slabRepository.getSlabsWithInventoryProductBySiplId(siplId);
-
-  // Handle case when no slabs found
-  if (slabs.length === 0) {
-    // Check if there are generic products for this SIPL
-    const genericProducts = await scoped(models.GenericProduct).findAll({
+  // Fetch slabs and generic products with inventory products
+  const [slabs, genericProducts] = await Promise.all([
+    slabRepository.getSlabsWithInventoryProductBySiplId(siplId),
+    scoped(models.GenericProduct).findAll({
       where: { siplId },
-      attributes: ['id']
-    });
+      attributes: ['id', 'inventoryProductId'],
+      include: [
+        {
+          association: 'inventoryProduct',
+          attributes: ['id', 'status', 'receivingCondition'],
+          required: false,
+        },
+      ],
+    }),
+  ]);
 
-    // If generic products exist, consider it as success
-    if (genericProducts.length > 0) {
-      return {
-        allFilled: true,
-        totalSlabs: 0,
-        filledSlabs: 0,
-        unfilledSlabs: 0,
-        unfilledSlabIds: [],
-        missingPackagingSlabIds: [],
-        missingReceivingSlabIds: [],
-        message: 'No slabs found for this SIPL, but generic products are present. Ready for inventory reception.'
-      };
-    }
-
-    // No slabs and no generic products
+  // No slabs and no generic products
+  if (slabs.length === 0 && genericProducts.length === 0) {
     return {
       allFilled: false,
       totalSlabs: 0,
@@ -155,28 +148,109 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
       unfilledSlabIds: [],
       missingPackagingSlabIds: [],
       missingReceivingSlabIds: [],
+      requiresInspectionCount: 0,
+      requiresInspectionInventoryProductIds: [],
       message: 'No slabs or generic products found for this SIPL'
     };
   }
 
-  // Process slabs and check if both packaging and receiving fields are filled
+  const requiresInspectionInventoryProductIds: number[] = [];
+
+  // Check generic products for Requires Inspection
+  genericProducts.forEach((gp: any) => {
+    const gpData = gp.get ? gp.get({ plain: true }) : gp;
+    const ip = gpData.inventoryProduct;
+    if (
+      ip &&
+      ip.status !== INVENTORY_ITEM_STATUS.BROKEN &&
+      ip.receivingCondition === RECEIVING_CONDITION.REQUIRES_INSPECTION
+    ) {
+      requiresInspectionInventoryProductIds.push(ip.id);
+    }
+  });
+
+  // Handle generic-only SIPL (no slabs)
+  if (slabs.length === 0) {
+    const inspectionCount = requiresInspectionInventoryProductIds.length;
+    if (inspectionCount > 0) {
+      return {
+        allFilled: false,
+        totalSlabs: 0,
+        filledSlabs: 0,
+        unfilledSlabs: 0,
+        unfilledSlabIds: [],
+        missingPackagingSlabIds: [],
+        missingReceivingSlabIds: [],
+        requiresInspectionCount: inspectionCount,
+        requiresInspectionInventoryProductIds,
+        message: `${inspectionCount} item(s) are marked as Requires Inspection. Please inspect and update their condition before receiving inventory.`,
+      };
+    }
+
+    return {
+      allFilled: true,
+      totalSlabs: 0,
+      filledSlabs: 0,
+      unfilledSlabs: 0,
+      unfilledSlabIds: [],
+      missingPackagingSlabIds: [],
+      missingReceivingSlabIds: [],
+      requiresInspectionCount: 0,
+      requiresInspectionInventoryProductIds: [],
+      message: 'No slabs found for this SIPL, but generic products are present. Ready for inventory reception.'
+    };
+  }
+
+  const plainSlabs = slabs.map((s: any) => (s.get ? s.get({ plain: true }) : s));
+  const rootSlabs = plainSlabs.filter((s: any) => !s.parentSlabId);
+  const childSlabsByParent = new Map<number, any[]>();
+
+  plainSlabs.forEach((s: any) => {
+    if (s.parentSlabId) {
+      const pid = Number(s.parentSlabId);
+      const list = childSlabsByParent.get(pid) || [];
+      list.push(s);
+      childSlabsByParent.set(pid, list);
+    }
+
+    const ip = s.inventoryProduct;
+    const isBroken = Boolean(s.isBroken) || ip?.status === INVENTORY_ITEM_STATUS.BROKEN;
+    if (
+      !isBroken &&
+      ip &&
+      ip.receivingCondition === RECEIVING_CONDITION.REQUIRES_INSPECTION
+    ) {
+      requiresInspectionInventoryProductIds.push(ip.id);
+    }
+  });
+
+  // Process root slabs and check packaging + receiving info
   let filledCount = 0;
   const unfilledSlabIds: number[] = [];
   const missingPackagingSlabIds: number[] = [];
   const missingReceivingSlabIds: number[] = [];
 
-  slabs.forEach((slab: any) => {
-    const slabData = slab.get({ plain: true });
-
+  rootSlabs.forEach((slabData: any) => {
     const hasBlock = slabData.block !== null && slabData.block !== undefined && String(slabData.block).trim().length > 0;
     const hasLot = slabData.lot !== null && slabData.lot !== undefined && String(slabData.lot).trim().length > 0;
     const hasPackageLength = Number(slabData.packageLength) > 0;
     const hasPackageWidth = Number(slabData.packageWidth) > 0;
-    const hasReceivingLength = Number(slabData.receivingLength) > 0;
-    const hasReceivingWidth = Number(slabData.receivingWidth) > 0;
 
     const hasPackagingInfo = hasBlock && hasLot && hasPackageLength && hasPackageWidth;
-    const hasReceivingInfo = hasReceivingLength && hasReceivingWidth;
+
+    const isBroken = Boolean(slabData.isBroken) || slabData.inventoryProduct?.status === INVENTORY_ITEM_STATUS.BROKEN;
+    let hasReceivingInfo = false;
+
+    if (isBroken) {
+      const children = childSlabsByParent.get(Number(slabData.id)) || [];
+      hasReceivingInfo =
+        children.length > 0 &&
+        children.every(
+          (child: any) => Number(child.receivingLength) > 0 && Number(child.receivingWidth) > 0
+        );
+    } else {
+      hasReceivingInfo = Number(slabData.receivingLength) > 0 && Number(slabData.receivingWidth) > 0;
+    }
 
     if (!hasPackagingInfo) {
       missingPackagingSlabIds.push(slabData.id);
@@ -192,6 +266,10 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
     }
   });
 
+  const requiresInspectionCount = requiresInspectionInventoryProductIds.length;
+  const allFilled =
+    filledCount === rootSlabs.length && requiresInspectionCount === 0;
+
   let message = 'All slabs are fully filled';
   if (missingPackagingSlabIds.length > 0 && missingReceivingSlabIds.length > 0) {
     message = `${unfilledSlabIds.length} slab(s) are missing packaging or receiving details (Block, Bundle, Packaging Length/Width, and Receiving Length/Width)`;
@@ -199,17 +277,20 @@ export const checkSiplSlabsFullyFilled = async (siplId: number) => {
     message = `${missingPackagingSlabIds.length} slab(s) are missing packaging details (Block, Bundle, or Packaging Length/Width)`;
   } else if (missingReceivingSlabIds.length > 0) {
     message = `${missingReceivingSlabIds.length} slab(s) are missing receiving details (Receiving Length/Width). Please submit receiving info first.`;
+  } else if (requiresInspectionCount > 0) {
+    message = `${requiresInspectionCount} item(s) are marked as Requires Inspection. Please inspect and update their condition before receiving inventory.`;
   }
 
-  // Return result with statistics
   return {
-    allFilled: filledCount === slabs.length,
-    totalSlabs: slabs.length,
+    allFilled,
+    totalSlabs: rootSlabs.length,
     filledSlabs: filledCount,
-    unfilledSlabs: slabs.length - filledCount,
+    unfilledSlabs: rootSlabs.length - filledCount,
     unfilledSlabIds,
     missingPackagingSlabIds,
     missingReceivingSlabIds,
+    requiresInspectionCount,
+    requiresInspectionInventoryProductIds,
     message,
   };
 };
@@ -285,7 +366,7 @@ export const splitSlab = async (slabId: number, slabsData: Array<{ receivingLeng
     );
 
     await scoped(models.InventoryProduct).update(
-      { status: INVENTORY_ITEM_STATUS.BROKEN },
+      { status: INVENTORY_ITEM_STATUS.BROKEN, receivingCondition: RECEIVING_CONDITION.BROKEN },
       { where: { id: inventoryProduct.id }, transaction, individualHooks: true }
     );
 
@@ -504,13 +585,30 @@ export const deleteSlab = async (slabId: number) => {
       throw new AppError("Slab cannot be deleted as the SIPL is locked (received or canceled)", 400);
     }
 
+    if (slab.parentSlabId) {
+      throw new AppError("Split child slabs cannot be deleted directly here. Edit the parent slab's receiving info instead.", 400);
+    }
+
+    const childSlabs: any[] = await scoped(models.Slab).findAll({
+      where: { parentSlabId: slabId },
+      attributes: ["id", "inventoryProductId"],
+      transaction,
+    });
+    const childSlabIds = childSlabs.map((c: any) => c.id);
+    const childInvProdIds = childSlabs.map((c: any) => c.inventoryProductId).filter(Boolean);
+
     const { inventoryProductId, siplId } = slab;
+    const allSlabIdsToDelete = [...childSlabIds, slabId];
+    const allInvProdIdsToDelete = [...childInvProdIds, ...(inventoryProductId ? [inventoryProductId] : [])];
 
     if (inventoryProductId) {
       const newerInvProd = await scoped(models.InventoryProduct).findOne({
         where: {
           siplId,
-          id: { [Op.gt]: inventoryProductId }
+          id: {
+            [Op.gt]: inventoryProductId,
+            ...(childInvProdIds.length > 0 ? { [Op.notIn]: childInvProdIds } : {}),
+          },
         },
         transaction
       });
@@ -519,20 +617,30 @@ export const deleteSlab = async (slabId: number) => {
         throw new AppError("Only the last created inventory product for this SIPL can be deleted", 400);
       }
 
-      await inventoryProductService.checkTiedToPublishedQuotation(inventoryProductId, transaction);
+      for (const ipId of allInvProdIdsToDelete) {
+        await inventoryProductService.checkTiedToPublishedQuotation(ipId, transaction);
+      }
 
       await models.InventoryProductImage.destroy({
-        where: { inventoryProductId },
+        where: { inventoryProductId: { [Op.in]: allInvProdIdsToDelete } },
         transaction,
         individualHooks: true
       });
     }
 
     await scoped(models.SlabRemeasurement).destroy({
-      where: { slabId },
+      where: { slabId: { [Op.in]: allSlabIdsToDelete } },
       transaction,
       individualHooks: true
     });
+
+    if (childSlabIds.length > 0) {
+      await scoped(models.Slab).destroy({
+        where: { id: { [Op.in]: childSlabIds } },
+        transaction,
+        individualHooks: true
+      });
+    }
 
     await scoped(models.Slab).destroy({
       where: { id: slabId },
@@ -540,9 +648,9 @@ export const deleteSlab = async (slabId: number) => {
       individualHooks: true
     });
 
-    if (inventoryProductId) {
+    if (allInvProdIdsToDelete.length > 0) {
       await scoped(models.InventoryProduct).destroy({
-        where: { id: inventoryProductId },
+        where: { id: { [Op.in]: allInvProdIdsToDelete } },
         transaction,
         individualHooks: true
       });

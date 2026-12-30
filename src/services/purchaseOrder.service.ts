@@ -263,25 +263,46 @@ export const getPurchaseOrderById = async (id: number) => {
 
       let filledPackagingCount = 0;
       let filledReceivingCount = 0;
+      let requiresInspectionCount = 0;
+      let brokenSlabsCount = 0;
+      let activeInventoryProductsCount = 0;
       const statusCounts: { [key: string]: number } = {};
 
       if (sipl.inventoryProducts) {
         for (const ip of sipl.inventoryProducts) {
           const status = ip.status || "UNKNOWN";
           statusCounts[status] = (statusCounts[status] || 0) + 1;
+          const isBrokenIp = status === "BROKEN" || ip.receivingCondition === "broken";
           const slab = ip.slab;
+
+          if (isBrokenIp) {
+            brokenSlabsCount++;
+          } else {
+            activeInventoryProductsCount++;
+            if (ip.receivingCondition === "requires_inspection") {
+              requiresInspectionCount++;
+            }
+          }
+
           if (slab) {
-            const hasPackaging = slab.packageLength !== null && slab.packageLength !== undefined && slab.packageWidth !== null && slab.packageWidth !== undefined;
-            const hasReceiving = slab.receivingLength !== null && slab.receivingLength !== undefined && slab.receivingWidth !== null && slab.receivingWidth !== undefined;
-            if (hasPackaging) filledPackagingCount++;
-            if (hasReceiving) filledReceivingCount++;
+            const hasPackaging =
+              Number(slab.packageLength) > 0 && Number(slab.packageWidth) > 0;
+            const hasReceiving =
+              Number(slab.receivingLength) > 0 && Number(slab.receivingWidth) > 0;
+            if (!slab.parentSlabId && hasPackaging) filledPackagingCount++;
+            if (!isBrokenIp && hasReceiving) filledReceivingCount++;
+          } else if (!isBrokenIp) {
+            filledPackagingCount++;
+            filledReceivingCount++;
           }
         }
       }
 
-      sipl.inventoryProductsCount = sipl.inventoryProducts?.length || 0;
+      sipl.inventoryProductsCount = activeInventoryProductsCount;
       sipl.filledPackagingCount = filledPackagingCount;
       sipl.filledReceivingCount = filledReceivingCount;
+      sipl.requiresInspectionCount = requiresInspectionCount;
+      sipl.brokenSlabsCount = brokenSlabsCount;
       sipl.statusCounts = statusCounts;
 
       // Delete raw inventoryProducts array to optimize payload

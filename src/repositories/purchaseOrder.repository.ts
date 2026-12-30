@@ -256,12 +256,12 @@ export const getPurchaseOrderById = async (id: number) => {
           {
             model: models.InventoryProduct,
             as: "inventoryProducts",
-            attributes: ["id", "status"],
+            attributes: ["id", "status", "receivingCondition"],
             include: [
               {
                 model: models.Slab,
                 as: "slab",
-                attributes: ["id", "packageLength", "packageWidth", "receivingLength", "receivingWidth"]
+                attributes: ["id", "packageLength", "packageWidth", "receivingLength", "receivingWidth", "parentSlabId", "isBroken"]
               }
             ]
           }

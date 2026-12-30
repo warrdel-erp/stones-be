@@ -52,6 +52,16 @@ export const getAllBins = async (status?: string) => {
           )`),
           "genericCount",
         ],
+        [
+          sequelize.literal(`(
+            SELECT COUNT(*)
+            FROM inventory_products AS ip
+            WHERE ip.binId = bins.id
+              AND ip.clientId = bins.clientId
+              AND ip.status = '${INVENTORY_ITEM_STATUS.INITIATE}'
+          )`),
+          "initiatedCount",
+        ],
       ],
     },
     include: [

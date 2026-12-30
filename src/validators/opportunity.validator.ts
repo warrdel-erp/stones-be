@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { optionalPhoneSchema } from "./phone.validator";
 
 export const createOpportunitySchema = z.object({
   customerId: z.number({
@@ -12,7 +13,7 @@ export const createOpportunitySchema = z.object({
     })
     .min(1, "Opportunity Name cannot be empty"),
   contactPerson: z.string().optional().nullable(),
-  phone: z.string().optional().nullable(),
+  phone: optionalPhoneSchema("Phone"),
   projectName: z.string().optional().nullable(),
   endCustomerName: z.string().optional().nullable(),
   priority: z.string().optional().nullable(),

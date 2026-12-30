@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CUSTOMER_ADDRESS_TYPES } from "../constants/tableTypes";
+import { optionalPhoneSchema } from "./phone.validator";
 
 export const customerAddressSchema = z.object({
   address: z.string({ required_error: "Address is required" }).min(1, "Address cannot be empty"),
@@ -7,7 +8,7 @@ export const customerAddressSchema = z.object({
   unit: z.string().optional().nullable(),
   contactName: z.string().optional().nullable(),
   contactEmail: z.string().email("Invalid email format").optional().nullable(),
-  contactNumber: z.string().optional().nullable(),
+  contactNumber: optionalPhoneSchema("Contact number"),
   lat: z.number().optional().nullable(),
   long: z.number().optional().nullable(),
   addressType: z.enum(Object.values(CUSTOMER_ADDRESS_TYPES) as [string, ...string[]], {

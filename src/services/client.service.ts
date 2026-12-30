@@ -12,6 +12,7 @@ import { AppError } from "../helper/appError";
 import { requestContext } from "../utils/requestContext";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { validateAndNormalizePhone } from "../utils/phone.util";
 
 import { PERMISSIONS } from "../constants/permissions";
 import * as accountRepository from "../repositories/account.repository";
@@ -841,6 +842,14 @@ export const getCompanyProfileData = async (clientId: number) => {
 export const updateCompanyProfileData = async (clientId: number, updateData: any) => {
   return await withAuditEvent(AUDIT_EVENTS.COMPANY_PROFILE_UPDATE, async ({ transaction }) => {
     const { s3FileId, ...companyData } = updateData;
+
+    if (companyData.contactMobile !== undefined) {
+      companyData.contactMobile = validateAndNormalizePhone(
+        companyData.contactMobile,
+        "Primary phone",
+        { required: true }
+      );
+    }
 
     let updatedCompany = await clientRepository.updateCompanyProfile(clientId, companyData, transaction);
 

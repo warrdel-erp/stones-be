@@ -347,6 +347,11 @@ const updateInventoryProductsAssetValue = async (
       });
 
       for (const ip of inventoryProducts) {
+        if ((ip as any).status === INVENTORY_ITEM_STATUS.BROKEN) {
+          await ip.update({ assetValue: 0 }, { transaction });
+          continue;
+        }
+
         const slab = (ip as any).slab;
         const landedCost = Number((ip as any).landedUnitCost) || 0;
         let assetValue = 0;
@@ -497,10 +502,18 @@ export const getInventoryProductsBySlabField = async (req: AuthRequest, fieldNam
 export const getInventoryProductsByBinId = async (req: AuthRequest, binId: number, statusFilter: InventoryStatusFilterInput = false, productId?: number) => {
   const where: any = { binId };
   const validStatuses = Object.values(INVENTORY_ITEM_STATUS) as string[];
-  const requestedStatus = typeof req.query.status === "string" ? req.query.status : undefined;
+  const requestedStatuses =
+    typeof req.query.status === "string"
+      ? req.query.status
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => validStatuses.includes(s))
+      : [];
 
-  if (requestedStatus && validStatuses.includes(requestedStatus)) {
-    where.status = requestedStatus;
+  if (requestedStatuses.length === 1) {
+    where.status = requestedStatuses[0];
+  } else if (requestedStatuses.length > 1) {
+    where.status = { [Op.in]: requestedStatuses };
   } else {
     const statusConditions: any[] = [];
     const excludedStatuses = getExcludedInventoryStatuses(statusFilter);
@@ -680,10 +693,16 @@ export const updateInventoryProductStatusBySipl = async (
   receivedDate?: Date | string,
   transaction?: Transaction
 ) => {
+  const where: any = { siplId };
+  // Keep slabs marked as BROKEN during receiving in BROKEN status when receiving inventory
+  if (status === INVENTORY_ITEM_STATUS.IN_INVENTORY) {
+    where.status = { [Op.ne]: INVENTORY_ITEM_STATUS.BROKEN };
+  }
+
   const [updatedCount] = await scoped(models.InventoryProduct).update(
     { status, ...(receivedDate && { receivedDate }) },
     {
-      where: { siplId },
+      where,
       individualHooks: true,
       transaction,
     }

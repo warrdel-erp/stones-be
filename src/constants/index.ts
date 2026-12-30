@@ -7,6 +7,15 @@ export const INVENTORY_ITEM_STATUS = {
   CANCELED: "CANCELED",
 } as const;
 
+export const RECEIVING_CONDITION = {
+  GOOD: "good",
+  BROKEN: "broken",
+  REQUIRES_INSPECTION: "requires_inspection",
+} as const;
+
+export type ReceivingCondition =
+  (typeof RECEIVING_CONDITION)[keyof typeof RECEIVING_CONDITION];
+
 export const PRODUCT_COLORS = {
   BLACK: "Black",
   BEIGE: "Beige",

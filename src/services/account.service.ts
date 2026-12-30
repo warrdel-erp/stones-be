@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { Model, Transaction } from "sequelize";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { normalizePhoneNumber } from "../utils/phone.util";
 
 // Define the Account model instance type with its associations
 interface AccountInstance extends Model<any, any> {
@@ -97,7 +98,9 @@ export const checkEmailAvailability = async (email: string) => {
 
 // Check if phone exists in clients or users
 export const checkPhoneAvailability = async (phone: string) => {
-    const existing = await accountRepository.findByPhone(phone);
+    const normalized = normalizePhoneNumber(phone);
+    if (!normalized) return false;
+    const existing = await accountRepository.findByPhone(normalized);
     return !!existing;
 };
 

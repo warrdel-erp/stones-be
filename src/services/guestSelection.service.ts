@@ -2,6 +2,7 @@ import { sequelize } from "../config/database";
 import { AppError } from "../helper/appError";
 import * as guestSelectionRepository from "../repositories/guestSelection.repository";
 import { INVENTORY_ITEM_STATUS } from "../constants";
+import { validateAndNormalizePhone } from "../utils/phone.util";
 import { generateSignedGetUrl } from "./s3File.service";
 import { withAuditEvent } from "../utils/withAuditEvent";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
@@ -128,6 +129,10 @@ export const submitGuestSelection = async (data: {
     throw new AppError("Guest Name, Mobile, and Email are required", 400);
   }
 
+  const normalizedGuestMobile = validateAndNormalizePhone(guestMobile, "Mobile number", {
+    required: true,
+  })!;
+
   const hasInventoryQrs = Array.isArray(inventoryProductQrs) && inventoryProductQrs.length > 0;
   const hasProductRequests = Array.isArray(productRequests) && productRequests.length > 0;
 
@@ -201,7 +206,7 @@ export const submitGuestSelection = async (data: {
       {
         clientId: client.id,
         guestName,
-        guestMobile,
+        guestMobile: normalizedGuestMobile,
         guestEmail,
         choiceDescription,
       },

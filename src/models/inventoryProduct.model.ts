@@ -2,7 +2,7 @@ import { DataTypes } from "sequelize";
 import { sequelize } from "../config/database";
 import Bin from "./bin.model";
 import SIPL from "./sipl.model";
-import { INVENTORY_ITEM_STATUS } from "../constants";
+import { INVENTORY_ITEM_STATUS, RECEIVING_CONDITION } from "../constants";
 import Product from "./product.model";
 import Client from "./client.model";
 import Location from "./location.model";
@@ -48,6 +48,11 @@ const InventoryProduct = sequelize.define(
       type: DataTypes.ENUM(...Object.values(INVENTORY_ITEM_STATUS)),
       allowNull: true,
       defaultValue: INVENTORY_ITEM_STATUS.INITIATE,
+    },
+    receivingCondition: {
+      type: DataTypes.ENUM(...Object.values(RECEIVING_CONDITION)),
+      allowNull: false,
+      defaultValue: RECEIVING_CONDITION.GOOD,
     },
     combinedNumber: {
       type: DataTypes.STRING,

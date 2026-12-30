@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalPhoneSchema, requiredPhoneSchema } from './phone.validator';
 
 export const createLocationSchema = z.object({
     locationName: z.string({
@@ -17,10 +18,7 @@ export const createLocationSchema = z.object({
         invalid_type_error: 'Contact name must be a string',
     }).min(1, 'Contact name cannot be empty'),
 
-    contactNumber: z.string({
-        required_error: 'Contact number is required',
-        invalid_type_error: 'Contact number must be a string',
-    }).length(10, 'Contact number must be exactly 10 digits'),
+    contactNumber: requiredPhoneSchema('Contact number'),
 
     contactMail: z.string({
         required_error: 'Contact email is required',
@@ -59,12 +57,7 @@ export const updateLocationSchema = z.object({
         }).min(1, 'Contact name cannot be empty')
     ).optional(),
 
-    contactNumber: z.preprocess(
-        (val) => (typeof val === 'number' ? String(val) : typeof val === 'string' ? val.trim() : val),
-        z.string({
-            invalid_type_error: 'Contact number must be a string',
-        }).length(10, 'Contact number must be exactly 10 digits')
-    ).optional(),
+    contactNumber: optionalPhoneSchema('Contact number'),
 
     contactMail: z.preprocess(
         (val) => (typeof val === 'string' ? val.trim() : val),
