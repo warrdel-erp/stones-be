@@ -1407,3 +1407,10 @@ question--
 10. show three tabs in bin change page (all, assigned, unassigned).
 11. jump to given page in pagination.
 12. remove read tracking from transaction.
+13. give option to select country before phone number.
+14. SO from guest selection
+15. show blue dot with entity code, and show it's code in bold
+16. show delivery type in SO. on pickup delivery can not be assigned.
+17. give arrow button in packaging size in SIPL.
+18. bug in transfer inventory.
+19. error in create inventory transfer

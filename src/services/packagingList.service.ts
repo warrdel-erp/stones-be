@@ -24,7 +24,7 @@ import * as packagingListService from "../services/packagingList.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import * as tradeServiceRepository from "../repositories/tradeService.repository";
 import * as tradeServiceService from '../services/tradeService.service';
-import { isSalesOrderClosed, isSalesOrderDraft } from "../utils/salesOrder.util";
+import { isPickupDeliveryType, isSalesOrderClosed, isSalesOrderDraft, isSalesOrderPickup } from "../utils/salesOrder.util";
 import { calculateVariableServiceQuantity, getServiceRateUnit } from "../utils/tradeService.util";
 
 import Decimal from "decimal.js";
@@ -72,7 +72,27 @@ export const createPackagingList = async (data: any) => {
       throw new AppError("Cannot create a Pick List for a closed or cancelled Sales Order.", 400);
     }
 
-    let packagingList: any = await packagingListRepository.createPackagingList({ ...data, salesOrderId }, transaction);
+    const effectiveDeliveryType = isSalesOrderPickup(salesOrder)
+      ? "pickup"
+      : data.deliveryType || salesOrder.deliveryType || "delivery";
+
+    const effectiveShippingAddressId = isPickupDeliveryType(effectiveDeliveryType)
+      ? null
+      : (data.shippingAddressId ?? salesOrder.shippingAddressId ?? null);
+
+    if (!isPickupDeliveryType(effectiveDeliveryType) && !effectiveShippingAddressId) {
+      throw new AppError("Delivery Location is required for delivery Pick Lists.", 400);
+    }
+
+    let packagingList: any = await packagingListRepository.createPackagingList(
+      {
+        ...data,
+        salesOrderId,
+        deliveryType: effectiveDeliveryType,
+        shippingAddressId: effectiveShippingAddressId,
+      },
+      transaction
+    );
 
     packagingList = packagingList.get({ plain: true });
 

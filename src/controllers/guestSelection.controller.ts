@@ -113,3 +113,51 @@ export const updateGuestSelectionStatusHandler = catchAsync(async (req: AuthRequ
   await guestSelectionService.updateGuestSelectionStatus(Number(id), clientId, status);
   SuccessResponse(res, 200, "Guest selection status updated successfully", null);
 });
+
+/**
+ * Authenticated Handler: Convert Guest Selection to Sales Order
+ */
+export const convertToSalesOrderHandler = catchAsync(async (req: AuthRequest, res: Response) => {
+  const clientId = req.user?.clientId;
+  const accountId = req.user?.accountId;
+  const defaultLocationId = req.user?.defaultLocationId;
+  const { id } = req.params;
+
+  if (!clientId || !accountId) {
+    return res.status(400).json({ success: false, message: "Client or account context not found" });
+  }
+
+  const result = await guestSelectionService.convertGuestSelectionToSalesOrder(
+    Number(id),
+    clientId,
+    accountId,
+    Number(defaultLocationId),
+    req.body
+  );
+
+  SuccessResponse(res, 201, "Sales Order created from guest selection successfully", result);
+});
+
+/**
+ * Authenticated Handler: Convert Guest Selection to Opportunity & Quotation
+ */
+export const convertToQuotationHandler = catchAsync(async (req: AuthRequest, res: Response) => {
+  const clientId = req.user?.clientId;
+  const accountId = req.user?.accountId;
+  const defaultLocationId = req.user?.defaultLocationId;
+  const { id } = req.params;
+
+  if (!clientId || !accountId) {
+    return res.status(400).json({ success: false, message: "Client or account context not found" });
+  }
+
+  const result = await guestSelectionService.convertGuestSelectionToQuotation(
+    Number(id),
+    clientId,
+    accountId,
+    defaultLocationId ? Number(defaultLocationId) : undefined,
+    req.body
+  );
+
+  SuccessResponse(res, 201, "Quotation created from guest selection successfully", result);
+});

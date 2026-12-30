@@ -8,7 +8,7 @@ import { DELIVERY_STATUS, TRUCK_STATUS, ACTIVITY_TYPE, ACTIVITY_REFERENCE_TYPE }
 import * as activityService from '../services/activity.service';
 import { requestContext } from '../utils/requestContext';
 import { AppError } from '../helper/appError';
-import { isSalesOrderDraft } from '../utils/salesOrder.util';
+import { isPickupDeliveryType, isSalesOrderDraft, isSalesOrderPickup } from '../utils/salesOrder.util';
 import { withAuditEvent } from '../utils/withAuditEvent';
 import { AUDIT_EVENTS } from '../constants/auditEvents';
 
@@ -57,6 +57,9 @@ export const initiateDelivery = async (
                 if (isSalesOrderDraft(pl.salesOrder)) {
                     throw new AppError("Cannot initiate delivery for an unconfirmed Sales Order.", 400);
                 }
+                if (isSalesOrderPickup(pl.salesOrder) || isPickupDeliveryType(pl.deliveryType)) {
+                    throw new AppError("Cannot assign a truck or delivery to a Pick List for a Pickup Sales Order.", 400);
+                }
                 soLocation = pl.salesOrder?.soLocation;
                 shippingAddress = pl.shippingAddress;
                 salesOrderProducts = pl.salesOrderProducts || [];
@@ -67,6 +70,9 @@ export const initiateDelivery = async (
                 const so = lo.salesOrder || lo.packagingList?.salesOrder;
                 if (isSalesOrderDraft(so)) {
                     throw new AppError("Cannot initiate delivery for an unconfirmed Sales Order.", 400);
+                }
+                if (isSalesOrderPickup(so) || isPickupDeliveryType(lo.packagingList?.deliveryType)) {
+                    throw new AppError("Cannot assign a truck or delivery to a Loading Order for a Pickup Sales Order.", 400);
                 }
                 // soLocation from LO's own salesOrder or its PL's salesOrder
                 soLocation = lo.salesOrder?.soLocation || lo.packagingList?.salesOrder?.soLocation;

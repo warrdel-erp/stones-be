@@ -62,7 +62,7 @@ const PackagingList = sequelize.define(
     },
     shippingAddressId: {
       type: DataTypes.INTEGER,
-      allowNull: false,
+      allowNull: true,
       references: {
         model: CustomerAddress,
         key: "id",

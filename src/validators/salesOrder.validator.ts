@@ -7,7 +7,7 @@ export const createSalesOrderSchema = z.object({
   deliveryType: z.enum(Object.values(DELIVERY_TYPES) as [string, ...string[]], {
     required_error: "Delivery Type is required",
   }),
-  shippingAddressId: z.number({ required_error: "Delivery Location is required" }).int(),
+  shippingAddressId: z.number().int().nullable().optional(),
   holdId: z.number().int().optional().nullable(),
   soDate: z.string().optional(),
   customerPo: z.string().optional().nullable(),
@@ -33,6 +33,14 @@ export const createSalesOrderSchema = z.object({
       unitPrice: z.coerce.number().positive(),
     })
   ).optional().default([]),
+}).superRefine((data, ctx) => {
+  if (data.deliveryType !== DELIVERY_TYPES.PICKUP && !data.shippingAddressId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["shippingAddressId"],
+      message: "Delivery Location is required for delivery orders",
+    });
+  }
 });
 
 export type CreateSalesOrderInput = z.infer<typeof createSalesOrderSchema>;

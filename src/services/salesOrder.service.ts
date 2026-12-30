@@ -24,7 +24,7 @@ import * as cartItemService from "../services/cartItem.service";
 import * as packagingListService from "../services/packagingList.service";
 import * as salesOrderProductService from "../services/salesOrderProduct.service";
 import { isHoldClosed } from "../utils/hold.util";
-import { isSalesOrderClosed, isSalesOrderDraft } from "../utils/salesOrder.util";
+import { isPickupDeliveryType, isSalesOrderClosed, isSalesOrderDraft, isSalesOrderPickup } from "../utils/salesOrder.util";
 import { scoped } from "../utils/scoped";
 import { TRADE_SERVICE_REFERENCE_TYPES } from "../models/tradeService.model";
 import * as opportunityRepository from "../repositories/opportunity.repository";
@@ -70,6 +70,12 @@ export const createSalesOrder = async (data: any, externalTransaction?: any) => 
 
     // If cart item exists for any inventory product then first delete it before creating new sales order with account validation
     await validateAndDeleteCartItemForInventoryProductId(data, transaction);
+
+    if (isPickupDeliveryType(data.deliveryType)) {
+      data.shippingAddressId = null;
+    } else if (!data.shippingAddressId) {
+      throw new AppError("Delivery Location is required for delivery orders.", 400);
+    }
 
     // Create sales order
     const salesOrder: any = await salesOrderRepository.createSalesOrder(data, transaction);
@@ -829,9 +835,51 @@ export const updateSalesOrder = async (
     }
 
     const updateFields: any = {};
-    if (data.deliveryType !== undefined) updateFields.deliveryType = data.deliveryType;
-    if (data.shippingAddressId !== undefined && data.shippingAddressId !== null) {
-      updateFields.shippingAddressId = data.shippingAddressId;
+    if (data.deliveryType !== undefined) {
+      if (isPickupDeliveryType(data.deliveryType) && !isSalesOrderPickup(salesOrder)) {
+        const soProducts: any[] = await scoped(models.SalesOrderProduct).findAll({
+          where: { salesOrderId: id },
+          attributes: ["id"],
+          raw: true,
+          transaction,
+        });
+        const sopIds = soProducts.map((p) => p.id);
+        if (sopIds.length > 0) {
+          const activeDeliveryItem = await models.DeliveryItem.findOne({
+            where: { salesOrderProductId: { [Op.in]: sopIds } },
+            include: [
+              {
+                association: "delivery",
+                where: { status: { [Op.in]: ["pending", "approved", "started", "completed"] } },
+                required: true,
+              },
+            ],
+            transaction,
+          });
+          if (activeDeliveryItem) {
+            throw new AppError(
+              "Cannot change Sales Order to Pickup because items are already assigned to a delivery.",
+              400
+            );
+          }
+        }
+      }
+      updateFields.deliveryType = data.deliveryType;
+    }
+    const effectiveDeliveryType =
+      data.deliveryType !== undefined ? data.deliveryType : salesOrder.deliveryType;
+
+    if (isPickupDeliveryType(effectiveDeliveryType)) {
+      updateFields.shippingAddressId = null;
+    } else {
+      const resolvedShippingAddressId =
+        data.shippingAddressId !== undefined ? data.shippingAddressId : salesOrder.shippingAddressId;
+      if (!resolvedShippingAddressId) {
+        throw new AppError("Delivery Location is required for delivery orders.", 400);
+      }
+      if (data.shippingAddressId !== undefined) {
+        updateFields.shippingAddressId = data.shippingAddressId;
+      }
     }
     if (data.customerPo !== undefined) updateFields.customerPo = data.customerPo;
     if (data.customerPoDate !== undefined) {
@@ -849,6 +897,20 @@ export const updateSalesOrder = async (
 
     if (Object.keys(updateFields).length > 0) {
       await salesOrder.update(updateFields, { transaction });
+    }
+
+    if (updateFields.deliveryType && isPickupDeliveryType(updateFields.deliveryType)) {
+      await scoped(models.PackagingList).update(
+        { deliveryType: "pickup", shippingAddressId: null },
+        {
+          where: {
+            salesOrderId: id,
+            stage: { [Op.ne]: PACKAGING_LIST_STAGES.CANCELED },
+          },
+          transaction,
+          individualHooks: true,
+        }
+      );
     }
 
     const internalNoteText = data.internalNotes !== undefined ? data.internalNotes : data.internalNote;

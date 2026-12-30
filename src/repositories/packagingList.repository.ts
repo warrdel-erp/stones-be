@@ -89,10 +89,13 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
 
   if (filters.deliveryStatus) {
     if (filters.deliveryStatus === 'pending') {
+      whereClause.deliveryType = { [Op.ne]: 'pickup' };
       whereClause.id = {
         [Op.in]: sequelize.literal(`(
           SELECT sop.packagingListId FROM sales_order_products sop
+          JOIN sales_orders so ON sop.salesOrderId = so.id
           WHERE sop.packagingListId IS NOT NULL
+          AND COALESCE(so.deliveryType, 'delivery') != 'pickup'
           AND sop.id NOT IN (
             SELECT di.salesOrderProductId FROM delivery_items di
             JOIN deliveries d ON di.deliveryId = d.id

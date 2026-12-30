@@ -879,21 +879,16 @@ Email notification.
 
 ---
 
-2.  Cash bank is not being selected in customer payment.
-3.  Truck is active on partial delivery mapping. [ask-Rajesh]
-4.  Create a permission for showing inventoryProduct cost & profit-loss.
-5.  during invoicing if there is any SOproduct which is not having services but others are then show a warning.(should I do this because now we're showing separate service for separate product) ????
-6.  on http://localhost:3000/salesInvoiceDetail/214/all/44
+1.  Cash bank is not being selected in customer payment.
+2.  Truck is active on partial delivery mapping. [ask-Rajesh]
+3.  Create a permission for showing inventoryProduct cost & profit-loss.
+4.  during invoicing if there is any SOproduct which is not having services but others are then show a warning.(should I do this because now we're showing separate service for separate product) ????
+5.  on http://localhost:3000/salesInvoiceDetail/214/all/44
     1.  exp.delivery date in incorrect. [how-to-select-exp-delivery-date-during-invoicing-as-invoice-does-not-have-delivery]
-7.  in SO Total order value is changing based on tab changes.
+6.  in SO Total order value is changing based on tab changes.
 
 ---
 
-1. give option to select country before phone number.
-2. SO from guest selection
-3. show blue dot with entity code, and show it's code in bold if not red.
-4. show delivery type in SO. on pickup delivery can not be assigned.
-5. give arrow button in packaging size in SIPL.
-6. bug in transfer inventory.
-7. inactive locations -> (close all operations for that.) (also transfer (in BE)).
-8. error in create inventory transfer
+1. inactive locations -> (close all operations for that.) (also transfer (in BE)).
+2. aadhar login
+3. cron jobs for exam in Univ

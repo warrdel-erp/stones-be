@@ -11,12 +11,12 @@ const actorInclude = (as: string) => ({
     {
       model: models.User,
       as: "user",
-      attributes: ["id", "firstName", "lastName", "userid"],
+      attributes: ["id", "username", "userid"],
     },
     {
       model: models.Client,
       as: "client",
-      attributes: ["id", "firstName", "lastName", "companyName"],
+      attributes: ["id", "firstName", "lastName"],
     },
   ],
 });

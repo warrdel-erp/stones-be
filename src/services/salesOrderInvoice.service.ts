@@ -41,6 +41,7 @@ import {
 } from "../constants/tableTypes";
 import { withAuditEvent } from "./audit.service";
 import { AUDIT_EVENTS } from "../constants/auditEvents";
+import { isPickupDeliveryType, isSalesOrderPickup } from "../utils/salesOrder.util";
 
 export const fetchTotalAmountFromLastNDays = async (fromDate: string, toDate: string, clientId: number) => {
   return await salesOrderInvoiceRepository.getTotalAmountFromLastNDays(fromDate, toDate, clientId);
@@ -52,10 +53,30 @@ export const getTotalAmountForClient = async (clientId: number) => {
 
 export const assignTruck = async (id: number, truckId: number) => {
   return await withAuditEvent(AUDIT_EVENTS.SALES_INVOICE_ASSIGN_TRUCK, async ({ transaction }) => {
-    const soInvoice = (await salesOrderInvoiceRepository.getInvoiceById(id, transaction))?.get({ plain: true });
+    const soInvoice: any = (await salesOrderInvoiceRepository.getInvoiceById(id, transaction))?.get({ plain: true });
 
     if (!soInvoice) {
       throw new AppError("Invoice does not exists.", 400);
+    }
+
+    if (soInvoice.salesOrderId) {
+      const salesOrder: any = await scoped(models.SalesOrder).findByPk(soInvoice.salesOrderId, {
+        attributes: ["id", "deliveryType"],
+        transaction,
+      });
+      if (isSalesOrderPickup(salesOrder)) {
+        throw new AppError("Cannot assign a truck to a Pickup Sales Order.", 400);
+      }
+    }
+
+    if (soInvoice.packagingListId) {
+      const pl: any = await scoped(models.PackagingList).findByPk(soInvoice.packagingListId, {
+        attributes: ["id", "deliveryType"],
+        transaction,
+      });
+      if (isPickupDeliveryType(pl?.deliveryType)) {
+        throw new AppError("Cannot assign a truck to a Pickup Pick List.", 400);
+      }
     }
 
     return await salesOrderInvoiceRepository.assignTruck(id, truckId, transaction);

@@ -467,7 +467,11 @@ export const getAllLoadingOrdersForDelivery = async (page: number, limit: number
       whereClause.id = {
         [Op.in]: sequelize.literal(`(
           SELECT sop.loadingOrderId FROM sales_order_products sop
+          JOIN sales_orders so ON sop.salesOrderId = so.id
+          LEFT JOIN packaging_lists pl ON sop.packagingListId = pl.id
           WHERE sop.loadingOrderId IS NOT NULL
+          AND COALESCE(so.deliveryType, 'delivery') != 'pickup'
+          AND COALESCE(pl.deliveryType, 'delivery') != 'pickup'
           AND sop.id NOT IN (
             SELECT di.salesOrderProductId FROM delivery_items di
             JOIN deliveries d ON di.deliveryId = d.id
