@@ -232,14 +232,13 @@ const handleProductConfirmation = async (fileId: number, entityId: number, trans
 
 /**
  * Handles entity-specific linking for SIPL document files (PDF / images).
+ * Multi-file SIPL attachments are registered explicitly via POST /api/sipl/:siplId/files.
  */
-const handleSiplConfirmation = async (fileId: number, entityId: number, transaction?: Transaction): Promise<void> => {
+const handleSiplConfirmation = async (fileId: number, _entityId: number, transaction?: Transaction): Promise<void> => {
   try {
-    await siplRepository.updateSiplS3FileId(entityId, fileId, transaction);
-    // Mark file as permanent since it's now linked to a SIPL
     await s3FileRepo.markS3FilePermanent(fileId, transaction);
   } catch (error) {
-    console.error("Failed to update SIPL s3FileId upon S3 confirmation:", error);
+    console.error("Failed to mark SIPL S3 file permanent upon confirmation:", error);
   }
 };
 

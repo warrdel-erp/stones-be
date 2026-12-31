@@ -54,18 +54,60 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
     whereClause.deliveryType = filters.deliveryType;
   }
 
+  if (filters.createdById) {
+    whereClause.createdById = Number(filters.createdById);
+  }
+
   if (filters.search && String(filters.search).trim()) {
     const searchTerm = String(filters.search).trim();
     const likePattern = `%${searchTerm}%`;
 
-    const matchingCustomers: any[] = await scoped(models.Customer).findAll({
-      attributes: ["id"],
-      where: {
-        name: { [Op.like]: likePattern },
-      },
-      raw: true,
-    });
+    const [matchingCustomers, matchingUsers, matchingClients, matchingAccounts]: [any[], any[], any[], any[]] = await Promise.all([
+      scoped(models.Customer).findAll({
+        attributes: ["id"],
+        where: {
+          name: { [Op.like]: likePattern },
+        },
+        raw: true,
+      }),
+      scoped(models.User).findAll({
+        attributes: ["accountId"],
+        where: {
+          [Op.or]: [
+            { username: { [Op.like]: likePattern } },
+            { userid: { [Op.like]: likePattern } },
+          ],
+        },
+        raw: true,
+      }),
+      scoped(models.Client).findAll({
+        attributes: ["accountId"],
+        where: {
+          ...(clientId ? { id: clientId } : {}),
+          [Op.or]: [
+            { firstName: { [Op.like]: likePattern } },
+            { lastName: { [Op.like]: likePattern } },
+          ],
+        },
+        raw: true,
+      }),
+      scoped(models.Account).findAll({
+        attributes: ["id"],
+        where: {
+          email: { [Op.like]: likePattern },
+        },
+        raw: true,
+      }),
+    ]);
+
     const customerIds = matchingCustomers.map((c: any) => c.id);
+    const matchingCreatorAccountIds = Array.from(
+      new Set([
+        ...matchingUsers.map((u: any) => u.accountId),
+        ...matchingClients.map((cl: any) => cl.accountId),
+        ...matchingAccounts.map((a: any) => a.id),
+      ].filter(Boolean))
+    );
 
     const soOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
     if (customerIds.length > 0) {
@@ -82,6 +124,9 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
     const plOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
     if (matchingSoIds.length > 0) {
       plOrConditions.push({ salesOrderId: { [Op.in]: matchingSoIds } });
+    }
+    if (matchingCreatorAccountIds.length > 0) {
+      plOrConditions.push({ createdById: { [Op.in]: matchingCreatorAccountIds } });
     }
 
     whereClause[Op.or] = plOrConditions;
@@ -118,6 +163,30 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
     }
   }
 
+
+  const sortOrder = String(filters.sortOrder || "DESC").toUpperCase() === "ASC" ? "ASC" : "DESC";
+  const orderClause: any[] =
+    filters.sortBy === "customerName"
+      ? [
+          [
+            sequelize.literal(
+              "(SELECT COALESCE(c.name, '') FROM sales_orders so LEFT JOIN customers c ON c.id = so.customerId WHERE so.id = `PackagingList`.salesOrderId LIMIT 1)"
+            ),
+            sortOrder,
+          ],
+          ["createdAt", "DESC"],
+        ]
+      : filters.sortBy === "createdBy"
+        ? [
+            [
+              sequelize.literal(
+                "(SELECT COALESCE(u.username, NULLIF(TRIM(CONCAT_WS(' ', cl.firstName, cl.lastName)), ''), a.email, '') FROM accounts a LEFT JOIN users u ON u.accountId = a.id LEFT JOIN clients cl ON cl.accountId = a.id WHERE a.id = `PackagingList`.createdById LIMIT 1)"
+              ),
+              sortOrder,
+            ],
+            ["createdAt", "DESC"],
+          ]
+        : [["createdAt", sortOrder]];
 
   const { rows: data, count: total } = await scoped(models.PackagingList).findAndCountAll({
     distinct: true,
@@ -178,7 +247,7 @@ export const getAllPackagingLists = async (page: number, limit: number, clientId
     ],
     limit,
     offset,
-    order: [["createdAt", "DESC"]],
+    order: orderClause,
   });
 
   return { data, total, page, limit };

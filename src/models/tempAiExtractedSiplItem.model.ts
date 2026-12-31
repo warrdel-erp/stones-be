@@ -33,6 +33,16 @@ const TempAiExtractedSiplItem = sequelize.define(
       onUpdate: "CASCADE",
       onDelete: "SET NULL",
     },
+    siplFileId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: {
+        model: "sipl_files",
+        key: "id",
+      },
+      onUpdate: "CASCADE",
+      onDelete: "SET NULL",
+    },
     extractedData: {
       type: DataTypes.JSON,
       allowNull: false,

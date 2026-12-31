@@ -8,7 +8,7 @@ import {
 } from "../controllers/aiExtraction.controller";
 import { authenticateUser } from "../middleware/authMiddleware";
 import { validateRequest } from "../middleware/validationMiddleware";
-import { submitSiplReceivingInfoSchema } from "../validators";
+import { attachSiplFilesSchema, submitSiplReceivingInfoSchema } from "../validators";
 
 const router = Router();
 
@@ -17,6 +17,16 @@ router.post("/:siplId/extract-from-pdf", authenticateUser, extractSiplPdfControl
 router.get("/:siplId/temp-items", authenticateUser, getTempExtractedItemsController);
 router.put("/temp-items/:tempId", authenticateUser, updateTempExtractedItemsController);
 router.post("/:siplId/confirm-temp-items", authenticateUser, confirmTempExtractedItemsController);
+
+// --- SIPL Multi-File Document Routes ---
+router.get("/:siplId/files", authenticateUser, siplController.getSiplFilesController);
+router.post(
+  "/:siplId/files",
+  authenticateUser,
+  validateRequest(attachSiplFilesSchema),
+  siplController.attachSiplFilesController
+);
+router.delete("/:siplId/files/:fileId", authenticateUser, siplController.deleteSiplFileController);
 
 
 // Submit or update receiving info (receiving dimensions & optional bin) for an SIPL before inventory is received

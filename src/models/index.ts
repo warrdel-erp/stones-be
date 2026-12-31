@@ -75,6 +75,7 @@ import CustomerExternalAgedInvoice from "./customerExternalAgedInvoice.model";
 import CustomerExternalInvoice from "./customerExternalInvoice.model";
 import InventoryProductMetaData from "./inventoryProductMetaData.model";
 import S3File from "./s3File.model";
+import SiplFile from "./siplFile.model";
 import InventoryProductImage from "./inventoryProductImage.model";
 import ProductImage from "./productImage.model";
 import Activity from "./activity.model";
@@ -422,8 +423,19 @@ Product.hasMany(ProductImage, { foreignKey: "productId", as: "images" });
 ProductImage.belongsTo(Product, { foreignKey: "productId", as: "product" });
 ProductImage.belongsTo(S3File, { foreignKey: "s3FileId", as: "s3File" });
 
-// SIPL-S3File relation
+// SIPL-S3File relation (legacy single file)
 SIPL.belongsTo(S3File, { foreignKey: "s3FileId", as: "s3File" });
+
+// SIPL-SiplFile multi-file relations
+SIPL.hasMany(SiplFile, { foreignKey: "siplId", as: "files" });
+SiplFile.belongsTo(SIPL, { foreignKey: "siplId", as: "sipl" });
+SiplFile.belongsTo(S3File, { foreignKey: "s3FileId", as: "s3File" });
+SiplFile.belongsTo(Bill, { foreignKey: "billId", as: "bill" });
+Bill.hasMany(SiplFile, { foreignKey: "billId", as: "files" });
+SiplFile.belongsTo(Account, { foreignKey: "uploadedById", as: "uploadedBy" });
+SiplFile.belongsTo(Client, { foreignKey: "clientId", as: "client" });
+SiplFile.hasMany(TempAiExtractedSiplItem, { foreignKey: "siplFileId", as: "tempAiItems" });
+TempAiExtractedSiplItem.belongsTo(SiplFile, { foreignKey: "siplFileId", as: "siplFile" });
 
 // Client-InventoryProductMetaData relation
 Client.hasMany(InventoryProductMetaData, { foreignKey: "clientId", as: "inventoryProductMetaData" });
@@ -1310,6 +1322,7 @@ export {
   CustomerExternalInvoice,
   InventoryProductMetaData,
   S3File,
+  SiplFile,
   ProductImage,
   InventoryProductImage,
   Activity,

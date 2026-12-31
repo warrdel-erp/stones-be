@@ -20,6 +20,7 @@ import { randomId, sumDecimal, isSIPLLocked } from "../helper";
 import * as genericProductRepository from "../repositories/genericProduct.repository";
 import * as productRepository from "../repositories/product.repository";
 import * as s3FileService from "../services/s3File.service";
+import * as siplFileService from "../services/siplFile.service";
 import _ from "lodash";
 import * as decimal from "../helper/decimal";
 import { withAuditEvent } from "../utils/auditContext";
@@ -337,6 +338,10 @@ export const getSIPLById = async (id: number) => {
     sipl.s3File.url = await s3FileService.generateSignedGetUrl(sipl.s3File.s3Bucket, sipl.s3File.s3Key);
   }
 
+  // Fetch multi-file documents attached to this SIPL (with signed URLs, linked bills, and per-file AI status)
+  const siplFiles = await siplFileService.getSiplFilesWithDetails(id);
+  sipl.files = siplFiles;
+
   // Calculate totalReceivedQuantity, totalPackagingQuantity, and condition counts
   let siplRequiresInspectionCount = 0;
   let siplBrokenSlabsCount = 0;
@@ -395,12 +400,14 @@ export const getSIPLById = async (id: number) => {
     };
   });
 
-  // Calculate total for every bill.
+  // Calculate total for every bill and attach linked bill documents
   sipl.bills = sipl.bills.map((bill: any) => {
     const total = bill.billItems.reduce((total: number, billItem: any) => total + Number(billItem.amount), 0);
+    const attachedFiles = siplFiles.filter((f: any) => Number(f.billId) === Number(bill.id));
     return {
       ...bill,
       total,
+      files: attachedFiles,
     };
   });
 

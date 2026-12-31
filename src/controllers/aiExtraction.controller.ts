@@ -14,6 +14,7 @@ import {
 export const extractSiplPdfController = catchAsync(
   async (req: AuthRequest, res: Response) => {
     const { siplId } = req.params;
+    const { siplFileId } = req.body || {};
     const clientId = req.user?.clientId;
     const locationId = req.user?.defaultLocationId;
 
@@ -22,14 +23,21 @@ export const extractSiplPdfController = catchAsync(
     }
 
     try {
-      const result = await processSiplPdfExtraction(Number(siplId), Number(clientId), locationId);
+      const result = await processSiplPdfExtraction(
+        Number(siplId),
+        Number(clientId),
+        locationId,
+        siplFileId ? Number(siplFileId) : undefined
+      );
       return res.status(200).json({
         status: "success",
         data: result,
       });
     } catch (error: any) {
       console.error("Error in extractSiplPdfController:", error);
-      const statusCode = error.message.includes("not found") || error.message.includes("No PDF") ? 404 : 500;
+      const statusCode =
+        error?.statusCode ||
+        (error.message?.includes("not found") || error.message?.includes("No PDF") ? 404 : 500);
       return res.status(statusCode).json({ status: "error", message: error.message });
     }
   }
@@ -41,13 +49,20 @@ export const extractSiplPdfController = catchAsync(
 export const getTempExtractedItemsController = catchAsync(
   async (req: AuthRequest, res: Response) => {
     const { siplId } = req.params;
+    const { siplFileId } = req.query;
     const clientId = req.user?.clientId;
 
-    const tempRecord: any = await getActiveTempExtractedItems(Number(siplId), Number(clientId));
+    const tempRecord: any = await getActiveTempExtractedItems(
+      Number(siplId),
+      Number(clientId),
+      siplFileId ? Number(siplFileId) : undefined
+    );
 
     return res.status(200).json({
       status: "success",
-      data: tempRecord ? { tempId: tempRecord.id, items: tempRecord.extractedData } : null,
+      data: tempRecord
+        ? { tempId: tempRecord.id, siplFileId: tempRecord.siplFileId, items: tempRecord.extractedData }
+        : null,
     });
   }
 );

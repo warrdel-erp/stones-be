@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import catchAsync from "../helper/asyncCatch";
 import * as siplService from "../services/sipl.service";
+import * as siplFileService from "../services/siplFile.service";
 import * as poService from "../services/purchaseOrder.service";
 import * as siplProductService from "../services/siplProduct.service";
 import { SuccessResponse } from "../helper/response";
@@ -377,4 +378,40 @@ export const cancelSIPLController = catchAsync(async (req: AuthRequest, res: Res
 
   const result = await siplService.cancelSIPLService(Number(id), Number(locationId), Number(clientId));
   SuccessResponse(res, 200, result.message, result);
+});
+
+// Get all files attached to a SIPL
+export const getSiplFilesController = catchAsync(async (req: AuthRequest, res: Response) => {
+  const { siplId } = req.params;
+  if (!siplId || isNaN(Number(siplId))) {
+    throw new AppError("Valid SIPL ID is required.", 400);
+  }
+  const files = await siplFileService.getSiplFilesWithDetails(Number(siplId));
+  SuccessResponse(res, 200, "SIPL files fetched successfully", files);
+});
+
+// Attach one or more uploaded S3 files to a SIPL
+export const attachSiplFilesController = catchAsync(async (req: AuthRequest, res: Response) => {
+  const { siplId } = req.params;
+  const user = req.user!;
+  if (!siplId || isNaN(Number(siplId))) {
+    throw new AppError("Valid SIPL ID is required.", 400);
+  }
+
+  const files = await siplFileService.attachSiplFiles(Number(siplId), req.body, {
+    clientId: Number(user.clientId),
+    accountId: Number(user.accountId),
+  });
+  SuccessResponse(res, 201, "SIPL document(s) uploaded successfully", files);
+});
+
+// Delete a file attached to a SIPL
+export const deleteSiplFileController = catchAsync(async (req: AuthRequest, res: Response) => {
+  const { siplId, fileId } = req.params;
+  if (!siplId || isNaN(Number(siplId)) || !fileId || isNaN(Number(fileId))) {
+    throw new AppError("Valid SIPL ID and File ID are required.", 400);
+  }
+
+  const result = await siplFileService.deleteSiplFile(Number(siplId), Number(fileId));
+  SuccessResponse(res, 200, "SIPL document deleted successfully", result);
 }); 

@@ -1396,7 +1396,7 @@ question--
 ---
 
 1. data monitoring on server.
-2. Bit load testing
+2. Bit load testing.
 3. receiving info is mandatory before receiving SIPL
 4. condition of inventoryProduct during receiving in PO.
 5. change label of sidebar item for receiving info under "Warehouse" to "Goods Receipts"
@@ -1414,3 +1414,12 @@ question--
 17. give arrow button in packaging size in SIPL.
 18. bug in transfer inventory.
 19. error in create inventory transfer
+
+---
+
+1. merge "Slab Num Block Bundle" -> in goods receiving
+2. add damaged status in receiving inventory Product. and broken -> split.
+3. check colors in http://localhost:3000/receivingWorksheetPrint/47/38?showSizes=true
+4. remove first button from "Pre-receiving Process"
+5. give filters and sorting in manage delivery page's LO/PL list.
+6. multiple documents with an SIPL, with types (SIPL, packaging, freight, other) also with in freight bills.

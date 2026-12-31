@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RECEIVING_CONDITION } from "../constants";
+import { RECEIVING_CONDITION, SIPL_FILE_TYPE } from "../constants";
 
 const brokenSlabPieceSchema = z.object({
   receivingLength: z.number({
@@ -20,6 +20,7 @@ const slabReceivingInfoSchema = z.object({
   }).int().positive("Slab id must be a positive integer"),
   condition: z.enum([
     RECEIVING_CONDITION.GOOD,
+    RECEIVING_CONDITION.DAMAGED,
     RECEIVING_CONDITION.BROKEN,
     RECEIVING_CONDITION.REQUIRES_INSPECTION,
   ]).optional().default(RECEIVING_CONDITION.GOOD),
@@ -65,6 +66,7 @@ const genericProductReceivingInfoSchema = z.object({
   }).int().positive("Generic product id must be a positive integer"),
   condition: z.enum([
     RECEIVING_CONDITION.GOOD,
+    RECEIVING_CONDITION.DAMAGED,
     RECEIVING_CONDITION.REQUIRES_INSPECTION,
   ]).optional().default(RECEIVING_CONDITION.GOOD),
   binId: z.number().int().positive().nullable().optional(),
@@ -76,3 +78,21 @@ export const submitSiplReceivingInfoSchema = z.object({
 });
 
 export type SubmitSiplReceivingInfoInput = z.infer<typeof submitSiplReceivingInfoSchema>;
+
+export const attachSiplFilesSchema = z.object({
+  s3FileIds: z
+    .array(
+      z.number({
+        invalid_type_error: "File ID must be a number",
+      }).int().positive("File ID must be a positive integer")
+    )
+    .min(1, "At least one uploaded file is required."),
+  fileType: z.enum([
+    SIPL_FILE_TYPE.SIPL_DOCUMENT,
+    SIPL_FILE_TYPE.PACKAGING_DATA,
+    SIPL_FILE_TYPE.VENDOR_BILL,
+  ]),
+  billId: z.number().int().positive().nullable().optional(),
+});
+
+export type AttachSiplFilesInput = z.infer<typeof attachSiplFilesSchema>;

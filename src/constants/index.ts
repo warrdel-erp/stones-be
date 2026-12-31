@@ -9,12 +9,22 @@ export const INVENTORY_ITEM_STATUS = {
 
 export const RECEIVING_CONDITION = {
   GOOD: "good",
+  DAMAGED: "damaged",
   BROKEN: "broken",
   REQUIRES_INSPECTION: "requires_inspection",
 } as const;
 
 export type ReceivingCondition =
   (typeof RECEIVING_CONDITION)[keyof typeof RECEIVING_CONDITION];
+
+export const SIPL_FILE_TYPE = {
+  SIPL_DOCUMENT: "sipl_document",
+  PACKAGING_DATA: "packaging_data",
+  VENDOR_BILL: "vendor_bill",
+} as const;
+
+export type SiplFileType =
+  (typeof SIPL_FILE_TYPE)[keyof typeof SIPL_FILE_TYPE];
 
 export const PRODUCT_COLORS = {
   BLACK: "Black",

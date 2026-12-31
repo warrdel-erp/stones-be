@@ -889,6 +889,11 @@ Email notification.
 
 ---
 
-1. inactive locations -> (close all operations for that.) (also transfer (in BE)).
-2. aadhar login
-3. cron jobs for exam in Univ
+1. for inventoryProduct print QR design should be as in inventory page. and also give option to print in in receiving info filling page.
+2. on http://localhost:3000/warehouse/receive-inventory/39 -> show avatar and also option to capture image.
+3. on http://localhost:3000/transfers/3 show inventory product's status.
+4. error in Confirm transfer and journal entry.
+5. swap and remove in inventory transfer.
+6. inactive locations -> (close all operations for that.) (also transfer (in BE)).
+7. aadhar login
+8. cron jobs for exam in Univ

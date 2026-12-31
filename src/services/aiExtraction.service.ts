@@ -3,7 +3,11 @@ import SIPLProduct from "../models/siplProduct.model";
 import RequestedPurchaseProduct from "../models/requestedPurchaseProduct";
 import Product from "../models/product.model";
 import S3File from "../models/s3File.model";
+import SiplFile from "../models/siplFile.model";
 import TempAiExtractedSiplItem from "../models/tempAiExtractedSiplItem.model";
+import { SIPL_FILE_TYPE } from "../constants";
+import { scoped } from "../utils/scoped";
+import { AppError } from "../helper/appError";
 import { extractStructuredDataFromDocument } from "./aiService";
 import { handleCreateSlabs, handleCreateGenericProduct } from "./sipl.service";
 import { generateSignedGetUrl } from "./s3File.service";
@@ -42,12 +46,12 @@ export const fetchSiplWithDetails = async (siplId: number, clientId: number) => 
 };
 
 /**
- * Helper to get an accessible PDF URL for a SIPL document.
+ * Helper to get an accessible PDF URL for an S3File record.
  */
-export const getPdfUrlFromSipl = async (sipl: any) => {
-  let pdfUrl = sipl?.s3File?.url;
-  if (sipl?.s3File?.s3Bucket && sipl?.s3File?.s3Key) {
-    pdfUrl = await generateSignedGetUrl(sipl.s3File.s3Bucket, sipl.s3File.s3Key);
+export const getPdfUrlFromS3File = async (s3File: any) => {
+  let pdfUrl = s3File?.url;
+  if (s3File?.s3Bucket && s3File?.s3Key) {
+    pdfUrl = await generateSignedGetUrl(s3File.s3Bucket, s3File.s3Key);
   }
   return pdfUrl;
 };
@@ -78,21 +82,42 @@ export const fetchPdfAsBase64 = async (pdfUrl: string): Promise<string> => {
 };
 
 /**
- * Core business logic for extracting SIPL data using AI.
+ * Core business logic for extracting SIPL data using AI from a specific Packaging Data file.
  */
 export const processSiplPdfExtraction = async (
   siplId: number,
   clientId: number,
-  locationId?: number
+  locationId?: number,
+  siplFileId?: number
 ) => {
   const sipl: any = await fetchSiplWithDetails(siplId, clientId);
   if (!sipl) {
-    throw new Error("SIPL not found.");
+    throw new AppError("SIPL not found.", 404);
   }
 
-  const pdfUrl = await getPdfUrlFromSipl(sipl);
+  if (!siplFileId) {
+    throw new AppError("Please select a Packaging Data file to scan.", 400);
+  }
+
+  const siplFile: any = await scoped(SiplFile).findOne({
+    where: { id: Number(siplFileId), siplId: Number(siplId) },
+    include: [{ model: S3File, as: "s3File" }],
+  });
+
+  if (!siplFile) {
+    throw new AppError("Selected SIPL file was not found.", 404);
+  }
+
+  if (siplFile.fileType !== SIPL_FILE_TYPE.PACKAGING_DATA) {
+    throw new AppError(
+      'Only "Packaging Data" files can be scanned with AI to extract inventory items.',
+      400
+    );
+  }
+
+  const pdfUrl = await getPdfUrlFromS3File(siplFile.s3File);
   if (!pdfUrl) {
-    throw new Error("No PDF file attached to this SIPL. Please upload a PDF document first.");
+    throw new AppError("File URL is not available for the selected Packaging Data document.", 404);
   }
 
   const siplProductsContext = prepareSiplProductsContext(sipl);
@@ -142,6 +167,7 @@ Return ONLY a valid JSON object matching this structure:
   return await withAuditEvent(AUDIT_EVENTS.SIPL_AI_EXTRACT, async ({ transaction }) => {
     const tempItem: any = await TempAiExtractedSiplItem.create({
       siplId: Number(siplId),
+      siplFileId: Number(siplFileId),
       extractedData: items,
       status: "pending",
       clientId,
@@ -150,6 +176,7 @@ Return ONLY a valid JSON object matching this structure:
 
     return {
       tempId: tempItem.id,
+      siplFileId: Number(siplFileId),
       items,
       siplProductsContext,
     };
@@ -157,14 +184,19 @@ Return ONLY a valid JSON object matching this structure:
 };
 
 /**
- * Get active temporary extracted items for a SIPL
+ * Get active temporary extracted items for a SIPL (optionally scoped to a specific Packaging Data file)
  */
-export const getActiveTempExtractedItems = async (siplId: number, clientId: number) => {
+export const getActiveTempExtractedItems = async (
+  siplId: number,
+  clientId: number,
+  siplFileId?: number
+) => {
   return await TempAiExtractedSiplItem.findOne({
     where: {
       siplId: Number(siplId),
       status: "pending",
       clientId,
+      ...(siplFileId ? { siplFileId: Number(siplFileId) } : {}),
     },
     order: [["createdAt", "DESC"]],
   });

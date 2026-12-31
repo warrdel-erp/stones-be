@@ -455,14 +455,99 @@ export const cancelNonCanceledLoadingOrdersBySalesOrderId = async (
   );
 };
 
-export const getAllLoadingOrdersForDelivery = async (page: number, limit: number, clientId: number, filters?: any) => {
+export const getAllLoadingOrdersForDelivery = async (page: number, limit: number, clientId: number, filters: any = {}) => {
   const offset = (page - 1) * limit;
-  const whereClause: any = { ...filters };
+  const { sequelize } = require('../config/database');
+  const { Op } = require('sequelize');
+  const whereClause: any = {};
   if (clientId) whereClause.clientId = clientId;
 
+  if (filters.createdById) {
+    whereClause.createdById = Number(filters.createdById);
+  }
+
+  if (filters.search && String(filters.search).trim()) {
+    const searchTerm = String(filters.search).trim();
+    const likePattern = `%${searchTerm}%`;
+
+    const [matchingCustomers, matchingPls, matchingUsers, matchingClients, matchingAccounts]: [any[], any[], any[], any[], any[]] = await Promise.all([
+      scoped(models.Customer).findAll({
+        attributes: ["id"],
+        where: { name: { [Op.like]: likePattern } },
+        raw: true,
+      }),
+      scoped(models.PackagingList).findAll({
+        attributes: ["id"],
+        where: { code: { [Op.like]: likePattern } },
+        raw: true,
+      }),
+      scoped(models.User).findAll({
+        attributes: ["accountId"],
+        where: {
+          [Op.or]: [
+            { username: { [Op.like]: likePattern } },
+            { userid: { [Op.like]: likePattern } },
+          ],
+        },
+        raw: true,
+      }),
+      scoped(models.Client).findAll({
+        attributes: ["accountId"],
+        where: {
+          ...(clientId ? { id: clientId } : {}),
+          [Op.or]: [
+            { firstName: { [Op.like]: likePattern } },
+            { lastName: { [Op.like]: likePattern } },
+          ],
+        },
+        raw: true,
+      }),
+      scoped(models.Account).findAll({
+        attributes: ["id"],
+        where: {
+          email: { [Op.like]: likePattern },
+        },
+        raw: true,
+      }),
+    ]);
+
+    const customerIds = matchingCustomers.map((c: any) => c.id);
+    const matchingPlIds = matchingPls.map((pl: any) => pl.id);
+    const matchingCreatorAccountIds = Array.from(
+      new Set([
+        ...matchingUsers.map((u: any) => u.accountId),
+        ...matchingClients.map((cl: any) => cl.accountId),
+        ...matchingAccounts.map((a: any) => a.id),
+      ].filter(Boolean))
+    );
+
+    const soOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
+    if (customerIds.length > 0) {
+      soOrConditions.push({ customerId: { [Op.in]: customerIds } });
+    }
+
+    const matchingSalesOrders: any[] = await scoped(models.SalesOrder).findAll({
+      attributes: ["id"],
+      where: { [Op.or]: soOrConditions },
+      raw: true,
+    });
+    const matchingSoIds = matchingSalesOrders.map((so: any) => so.id);
+
+    const loOrConditions: any[] = [{ code: { [Op.like]: likePattern } }];
+    if (matchingSoIds.length > 0) {
+      loOrConditions.push({ salesOrderId: { [Op.in]: matchingSoIds } });
+    }
+    if (matchingPlIds.length > 0) {
+      loOrConditions.push({ packagingListId: { [Op.in]: matchingPlIds } });
+    }
+    if (matchingCreatorAccountIds.length > 0) {
+      loOrConditions.push({ createdById: { [Op.in]: matchingCreatorAccountIds } });
+    }
+
+    whereClause[Op.or] = loOrConditions;
+  }
+
   if (filters?.deliveryStatus) {
-    const { sequelize } = require('../config/database');
-    const { Op } = require('sequelize');
     if (filters.deliveryStatus === 'pending') {
       whereClause.id = {
         [Op.in]: sequelize.literal(`(
@@ -492,8 +577,31 @@ export const getAllLoadingOrdersForDelivery = async (page: number, limit: number
         )`)
       };
     }
-    delete whereClause.deliveryStatus;
   }
+
+  const sortOrder = String(filters.sortOrder || "DESC").toUpperCase() === "ASC" ? "ASC" : "DESC";
+  const orderClause: any[] =
+    filters.sortBy === "customerName"
+      ? [
+          [
+            sequelize.literal(
+              "(SELECT COALESCE(c.name, '') FROM sales_orders so LEFT JOIN customers c ON c.id = so.customerId WHERE so.id = `LoadingOrder`.salesOrderId LIMIT 1)"
+            ),
+            sortOrder,
+          ],
+          ["createdAt", "DESC"],
+        ]
+      : filters.sortBy === "createdBy"
+        ? [
+            [
+              sequelize.literal(
+                "(SELECT COALESCE(u.username, NULLIF(TRIM(CONCAT_WS(' ', cl.firstName, cl.lastName)), ''), a.email, '') FROM accounts a LEFT JOIN users u ON u.accountId = a.id LEFT JOIN clients cl ON cl.accountId = a.id WHERE a.id = `LoadingOrder`.createdById LIMIT 1)"
+              ),
+              sortOrder,
+            ],
+            ["createdAt", "DESC"],
+          ]
+        : [["createdAt", sortOrder]];
 
   const { rows: data, count: total } = await scoped(models.LoadingOrder).findAndCountAll({
     distinct: true,
@@ -507,17 +615,27 @@ export const getAllLoadingOrdersForDelivery = async (page: number, limit: number
           { model: models.Location, as: 'soLocation' },
         ],
       },
+      {
+        association: 'createdBy',
+        attributes: ['id', 'email'],
+        include: [
+          { association: 'user', attributes: ['id', 'username', 'phone'] },
+          { association: 'client', attributes: ['id', 'firstName', 'lastName', 'phone'] },
+        ],
+      },
       { model: models.PackagingList, as: 'packagingList', include: [{ association: 'shippingAddress' }] },
       {
         association: 'salesOrderProducts',
         required: false,
         include: [
-            { association: 'deliveryItems', include: [{ association: 'delivery' }] },{ association: 'deliveryItems', include: [{ association: 'delivery' }] }, { association: 'inventoryProduct', include: [{ association: 'product', attributes: ['id', 'name', 'isSlabType'] }, { association: 'slab' }] }],
+          { association: 'deliveryItems', include: [{ association: 'delivery' }] },
+          { association: 'inventoryProduct', include: [{ association: 'product', attributes: ['id', 'name', 'isSlabType'] }, { association: 'slab' }] },
+        ],
       }
     ],
     limit,
     offset,
-    order: [['createdAt', 'DESC']],
+    order: orderClause,
   });
 
   return {
